@@ -1,0 +1,1496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>NetPulse Lab — NAT Traversal &amp; Game-Server Packet Topology Simulator</title>
+<style>
+/* ===== theme ===== */
+:root{
+  --bg:#06090f; --panel:#0e1522; --panel-2:#0b111c; --inset:#080d15;
+  --line:#1d293b; --line-2:#2b3b55;
+  --text:#e8eef8; --muted:#9aabc4; --dim:#6b7c95;
+  --sky:#38bdf8; --green:#34d399; --amber:#fbbf24; --red:#f87171; --violet:#c084fc; --teal:#2dd4bf;
+  --r:12px;
+  --sans:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;
+  --mono:ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","Courier New",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;min-height:100vh;color:var(--text);font:14px/1.45 var(--sans);
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;
+  background:
+    radial-gradient(1100px 560px at 10% -12%,rgba(56,189,248,.09),transparent 60%),
+    radial-gradient(900px 520px at 100% 0%,rgba(192,132,252,.07),transparent 60%),
+    var(--bg);
+}
+h1,h2,h3,p,ul{margin:0;padding:0}
+ul{list-style:none}
+button{font:inherit;color:inherit}
+button:focus-visible,input:focus-visible,.log-list:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+
+/* ===== shell ===== */
+.app{max-width:1760px;margin:0 auto;padding:12px 16px 14px;min-height:100vh;display:flex;flex-direction:column;gap:12px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:10px 20px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.logo{width:38px;height:38px;flex:none}
+.brand h1{font-size:20px;line-height:1.15;font-weight:700;letter-spacing:.2px}
+.brand p{font-size:12px;color:var(--muted);margin-top:2px}
+
+.status-badge{display:flex;align-items:center;gap:10px;padding:8px 14px 8px 12px;border-radius:12px;
+  border:1px solid var(--line-2);background:var(--panel);min-width:300px;max-width:100%}
+.sb-dot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--green);
+  box-shadow:0 0 0 4px rgba(52,211,153,.16);animation:pulse 1.6s ease-in-out infinite}
+.sb-text{display:flex;flex-direction:column;min-width:0}
+.sb-main{font:700 13px/1.2 var(--sans);letter-spacing:.09em}
+.sb-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+.status-badge[data-level="healthy"]{border-color:rgba(52,211,153,.45)}
+.status-badge[data-level="healthy"] .sb-main{color:#6ee7b7}
+.status-badge[data-level="degraded"]{border-color:rgba(251,191,36,.5)}
+.status-badge[data-level="degraded"] .sb-dot{background:var(--amber);box-shadow:0 0 0 4px rgba(251,191,36,.16)}
+.status-badge[data-level="degraded"] .sb-main{color:#fcd34d}
+.status-badge[data-level="critical"]{border-color:rgba(248,113,113,.6);background:linear-gradient(180deg,rgba(127,29,29,.28),var(--panel))}
+.status-badge[data-level="critical"] .sb-dot{background:var(--red);box-shadow:0 0 0 4px rgba(248,113,113,.18);animation-duration:.9s}
+.status-badge[data-level="critical"] .sb-main{color:#fca5a5}
+.status-badge[data-level="paused"]{border-color:rgba(148,163,184,.4)}
+.status-badge[data-level="paused"] .sb-dot{background:#94a3b8;box-shadow:0 0 0 4px rgba(148,163,184,.14);animation:none}
+.status-badge[data-level="paused"] .sb-main{color:#cbd5e1}
+@keyframes pulse{50%{transform:scale(1.25);opacity:.65}}
+@media (prefers-reduced-motion:reduce){.sb-dot{animation:none}}
+
+/* ===== grid ===== */
+.grid{flex:1 1 auto;display:grid;gap:12px;min-width:0;min-height:0;
+  grid-template-columns:minmax(0,1fr) 380px}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}
+.panel{background:linear-gradient(180deg,var(--panel),var(--panel-2));border:1px solid var(--line);
+  border-radius:var(--r);min-width:0}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 8px}
+.panel-head h2,.spark-head h2{font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#c7d3e6}
+.pill{font:700 10px var(--mono);letter-spacing:.08em;padding:3px 7px;border-radius:999px;
+  border:1px solid var(--line-2);color:var(--muted);white-space:nowrap}
+.pill[data-on="1"]{color:#6ee7b7;border-color:rgba(52,211,153,.5)}
+.pill[data-on="0"]{color:#fcd34d;border-color:rgba(251,191,36,.5)}
+
+/* ===== stage ===== */
+.stage{grid-area:stage;display:flex;flex-direction:column;padding:0;overflow:hidden}
+.stage .panel-head{padding:10px 14px 8px;flex-wrap:wrap}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--muted)}
+.legend li{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.legend svg{width:14px;height:14px;flex:none}
+.canvas-wrap{position:relative;flex:1 1 auto;min-height:340px;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+  background:
+    radial-gradient(circle at 1px 1px,rgba(148,163,184,.13) 1px,transparent 1.5px) 0 0/22px 22px,
+    linear-gradient(180deg,#0a101b,#070b12)}
+.canvas-wrap canvas{position:absolute;top:0;left:0;width:100%;height:100%;display:block}
+.stage-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px;font-size:11px;color:var(--muted)}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--line);
+  border-radius:999px;background:var(--inset);white-space:nowrap}
+.chip b{color:var(--text);font-weight:600;font-family:var(--mono);font-size:10.5px}
+.stage-foot .spacer{flex:1 1 auto}
+
+/* ===== controls ===== */
+.controls{grid-area:controls;padding-bottom:12px}
+.ctl-body{padding:0 12px;display:flex;flex-direction:column;gap:10px}
+.lbl{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--muted);margin-bottom:5px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;padding:3px;
+  background:var(--inset);border:1px solid var(--line);border-radius:10px}
+.seg button{--acc:var(--sky);appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--muted);
+  font-weight:600;font-size:12.5px;line-height:1.15;padding:7px 4px;border-radius:7px;cursor:pointer;min-width:0;
+  transition:background .15s,color .15s}
+.seg button:hover{color:var(--text)}
+.seg button[data-v="relay"]{--acc:var(--teal)}
+.seg button[data-v="symmetric"],.seg button[data-v="double"]{--acc:var(--amber)}
+.seg button[aria-pressed="true"]{background:linear-gradient(180deg,#1e2c46,#182338);color:#fff;
+  box-shadow:inset 0 0 0 1px #36507a,inset 0 -2px 0 var(--acc)}
+.sliders{display:flex;flex-direction:column;gap:6px}
+.slider-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.slider-head label{font-size:12px;color:#c7d3e6;font-weight:600}
+.slider-head output{font:700 12.5px var(--mono);color:var(--sky)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;
+  cursor:pointer;display:block}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;
+  background:linear-gradient(90deg,var(--sky) 0,var(--sky) var(--pct,0%),#1a2537 var(--pct,0%),#1a2537 100%)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;margin-top:-5px;
+  border-radius:50%;background:#f1f5f9;border:2px solid var(--sky);box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;
+  background:linear-gradient(90deg,var(--sky) 0,var(--sky) var(--pct,0%),#1a2537 var(--pct,0%),#1a2537 100%)}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#f1f5f9;
+  border:2px solid var(--sky);box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+.faults{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.faults button{appearance:none;-webkit-appearance:none;text-align:left;padding:6px 9px;min-height:36px;border-radius:9px;
+  border:1px solid var(--line-2);background:var(--inset);color:#c7d3e6;font-size:12px;font-weight:600;
+  line-height:1.2;cursor:pointer;display:flex;align-items:center;gap:7px;
+  transition:border-color .15s,background .15s}
+.faults button small{font-weight:500;color:var(--dim);font-size:11px}
+.faults button::before{content:"";width:7px;height:7px;border-radius:50%;background:#3a4a63;flex:none}
+.faults button:hover{border-color:#3d5378}
+.faults button[aria-pressed="true"]{color:#fff}
+.faults button[data-v="normal"][aria-pressed="true"]{border-color:rgba(52,211,153,.7);background:rgba(52,211,153,.10)}
+.faults button[data-v="normal"][aria-pressed="true"]::before{background:var(--green);box-shadow:0 0 0 3px rgba(52,211,153,.2)}
+.faults button[data-v="firewall"][aria-pressed="true"],
+.faults button[data-v="port"][aria-pressed="true"],
+.faults button[data-v="hairpin"][aria-pressed="true"]{border-color:rgba(248,113,113,.75);background:rgba(248,113,113,.10)}
+.faults button[data-v="firewall"][aria-pressed="true"]::before,
+.faults button[data-v="port"][aria-pressed="true"]::before,
+.faults button[data-v="hairpin"][aria-pressed="true"]::before{background:var(--red);box-shadow:0 0 0 3px rgba(248,113,113,.2)}
+.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.btn{appearance:none;-webkit-appearance:none;border:1px solid var(--line-2);background:var(--inset);color:var(--text);
+  font-weight:700;font-size:12.5px;padding:8px 10px;border-radius:9px;cursor:pointer;display:flex;align-items:center;
+  justify-content:center;gap:7px;white-space:nowrap;transition:border-color .15s,filter .15s}
+.btn:hover{border-color:#3d5378}
+.btn svg{width:12px;height:12px;flex:none;fill:currentColor}
+.btn .ic-play{display:none}
+.btn.is-paused .ic-play{display:block}
+.btn.is-paused .ic-pause{display:none}
+.btn.is-paused{border-color:rgba(251,191,36,.6);color:#fcd34d}
+.btn.primary{background:linear-gradient(180deg,#38bdf8,#0ea5e9);border-color:#38bdf8;color:#04121d}
+.btn.primary:hover{filter:brightness(1.08)}
+
+/* ===== telemetry ===== */
+.telemetry{grid-area:telemetry;padding:10px 12px 12px;display:grid;
+  grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px}
+.spark{display:flex;flex-direction:column;min-width:0}
+.spark-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.spark-head .sub{font-size:11px;color:var(--dim)}
+.rtt-now{text-align:right;white-space:nowrap}
+.rtt-now b{font:700 20px/1 var(--mono);color:var(--sky)}
+.rtt-now small{display:block;font-size:10px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;margin-top:3px}
+.spark-canvas{position:relative;height:112px;margin-top:6px;border:1px solid var(--line);border-radius:8px;
+  background:var(--inset);overflow:hidden}
+.spark-canvas canvas{position:absolute;top:0;left:0;width:100%;height:100%;display:block}
+.spark-foot{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:6px;font:11px var(--mono);color:var(--muted)}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
+.metric{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:8px 10px;border:1px solid var(--line);
+  border-radius:10px;background:var(--inset);min-width:0}
+.metric .k{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.metric .v{font:700 19px/1.15 var(--mono);color:var(--text);white-space:nowrap}
+.metric .s{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ===== diagnostics ===== */
+.diagnostics{grid-area:diagnostics;padding-bottom:12px;display:flex;flex-direction:column;min-height:0}
+.rootcause{margin:0 12px 8px;padding:7px 10px;border-radius:9px;font-size:12px;line-height:1.4;
+  border:1px solid var(--line);background:var(--inset);color:#d5dfee}
+.hints{padding:0 12px 14px;display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0;
+  -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 14px),transparent);
+  mask-image:linear-gradient(to bottom,#000 calc(100% - 14px),transparent)}
+.hint{display:grid;grid-template-columns:9px minmax(0,1fr);gap:8px;padding:7px 9px;border:1px solid var(--line);
+  border-radius:9px;background:var(--inset)}
+.hint i{width:7px;height:7px;border-radius:50%;margin-top:5px;background:var(--sky)}
+.hint[data-sev="crit"] i{background:var(--red);box-shadow:0 0 0 3px rgba(248,113,113,.16)}
+.hint[data-sev="warn"] i{background:var(--amber);box-shadow:0 0 0 3px rgba(251,191,36,.14)}
+.hint h3{font-size:12px;font-weight:700;line-height:1.3}
+.hint p{font-size:11.5px;line-height:1.4;color:var(--muted);margin-top:2px}
+.hint code{display:block;margin-top:4px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;
+  background:#05090f;font:10.5px/1.4 var(--mono);color:#bfe0ff;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* ===== log ===== */
+.log{grid-area:log;display:flex;flex-direction:column;min-height:0;padding-bottom:10px}
+.log-list{flex:1 1 auto;min-height:110px;max-height:100%;overflow-y:auto;margin:0 12px;padding:4px 8px;
+  border:1px solid var(--line);border-radius:8px;background:var(--inset);font:11px/1.5 var(--mono)}
+.log-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:8px;padding:1px 0;
+  border-bottom:1px dashed rgba(29,41,59,.75)}
+.log-row:last-child{border-bottom:0}
+.log-row .ts{color:var(--dim)}
+.log-row .msg{color:#c9d6e8;overflow-wrap:anywhere}
+.log-row .cnt{color:var(--amber);font-weight:700}
+.lvl-bad .msg{color:#fca5a5}
+.lvl-warn .msg{color:#fcd34d}
+.lvl-good .msg{color:#6ee7b7}
+.link-btn{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--muted);font-size:11px;
+  font-weight:600;cursor:pointer;padding:2px 7px;border-radius:6px}
+.link-btn:hover{color:var(--text);background:var(--inset)}
+.log-list::-webkit-scrollbar,.hints::-webkit-scrollbar{width:8px}
+.log-list::-webkit-scrollbar-thumb,.hints::-webkit-scrollbar-thumb{background:#24334b;border-radius:4px}
+.log-list::-webkit-scrollbar-track,.hints::-webkit-scrollbar-track{background:transparent}
+
+/* ===== responsive ===== */
+@media (min-width:1181px){
+  .app{height:100vh}
+  .stage{flex:1 1 auto}
+  .log{flex:0 0 auto}
+  .log-list{flex:0 0 auto;height:125px;min-height:0}
+  .diagnostics{flex:1 1 auto}
+}
+@media (max-width:1180px){
+  .app{height:auto}
+  .grid{grid-template-columns:minmax(0,1fr);grid-template-rows:none;
+    grid-template-areas:"stage" "controls" "telemetry" "diagnostics" "log"}
+  .col{display:contents}
+  .canvas-wrap{min-height:420px}
+  .log-list{max-height:240px;min-height:180px}
+}
+@media (max-width:620px){
+  .app{padding:10px;gap:10px}
+  .grid{gap:10px}
+  .panel{border-radius:11px}
+  .panel-head{padding:9px 12px 7px}
+  .canvas-wrap{min-height:470px}
+  .telemetry{grid-template-columns:minmax(0,1fr);padding:10px}
+  .brand h1{font-size:18px}
+  .brand p{font-size:11px}
+  .status-badge{min-width:0;width:100%}
+  .seg button{font-size:12px;padding:7px 2px}
+  .legend{gap:3px 10px;font-size:10.5px}
+  .metric .v{font-size:18px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="1" y="1" width="38" height="38" rx="10" fill="#0e1a2b" stroke="#2b3b55"/>
+        <path d="M6 21h6l3-8 5 15 4-11 2 4h8" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div>
+        <h1>NetPulse Lab</h1>
+        <p>Offline NAT traversal &amp; game-server packet topology simulator</p>
+      </div>
+    </div>
+    <div class="status-badge" id="statusBadge" data-level="healthy" role="status" aria-live="polite">
+      <span class="sb-dot" aria-hidden="true"></span>
+      <span class="sb-text">
+        <span class="sb-main" id="sbMain">HEALTHY</span>
+        <span class="sb-sub" id="sbSub">Direct P2P · Full Cone NAT</span>
+      </span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <div class="col col-left">
+    <!-- ===== topology stage ===== -->
+    <section class="panel stage" aria-labelledby="hStage">
+      <div class="panel-head">
+        <h2 id="hStage">Live Packet Topology</h2>
+        <ul class="legend" aria-label="Packet legend">
+          <li><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M12.5 7 3 2.4v9.2z" fill="#38bdf8"/></svg>Normal ↑</li>
+          <li><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 7 11 2.4v9.2z" fill="#34d399"/></svg>Normal ↓</li>
+          <li><svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3.6" y="3.6" width="6.8" height="6.8" rx="1.6" fill="#fbbf24"/><circle cx="7" cy="7" r="6" fill="none" stroke="#fbbf24" stroke-opacity=".5"/></svg>Queued / delayed</li>
+          <li><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="#f87171" stroke-width="2" stroke-linecap="round"/></svg>Dropped</li>
+          <li><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M12.5 7 3 2.4v9.2z" fill="#c084fc" stroke="#f5f3ff" stroke-width="1"/></svg>Retransmitted</li>
+        </ul>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="topo" role="img" aria-label="Animated network topology: host game server, home NAT router, public relay and remote player with packets flowing between them"></canvas>
+      </div>
+      <div class="stage-foot">
+        <span class="chip">NAT <b id="fNat">Full Cone</b></span>
+        <span class="chip">Path <b id="fPath">Direct P2P</b></span>
+        <span class="chip">Mapped <b id="fMap">203.0.113.42:25565</b></span>
+        <span class="chip">Fault <b id="fFault">none</b></span>
+        <span class="spacer"></span>
+        <span class="chip"><b id="fFps">60</b> fps</span>
+        <span class="chip">t+ <b id="fClock">00:00.0</b></span>
+      </div>
+    </section>
+
+    <!-- ===== telemetry HUD ===== -->
+    <section class="panel telemetry" aria-labelledby="hTel">
+      <div class="spark">
+        <div class="spark-head">
+          <div>
+            <h2 id="hTel">RTT Telemetry</h2>
+            <span class="sub">rolling 60 s · log scale</span>
+          </div>
+          <div class="rtt-now"><b id="rttNow">—</b><small id="rttNowLbl">ms latest</small></div>
+        </div>
+        <div class="spark-canvas"><canvas id="chart" role="img" aria-label="Rolling round-trip time sparkline"></canvas></div>
+        <div class="spark-foot">
+          <span id="rttAvg">avg —</span><span id="rttMin">min —</span><span id="rttMax">max —</span><span id="rtoNow">RTO —</span>
+        </div>
+      </div>
+      <div class="metrics">
+        <div class="metric"><span class="k">Delivery Rate</span><span class="v" id="mDel">—</span><span class="s" id="mDelS">waiting for traffic</span></div>
+        <div class="metric"><span class="k">Throughput</span><span class="v" id="mTput">—</span><span class="s" id="mTputS">pps · Kbps</span></div>
+        <div class="metric"><span class="k">Dropped</span><span class="v" id="mDrop">0</span><span class="s" id="mDropS">↑ 0 · ↓ 0</span></div>
+        <div class="metric"><span class="k">Retransmitted</span><span class="v" id="mRetx">0</span><span class="s" id="mRetxS">RTO — ms</span></div>
+      </div>
+    </section>
+
+    <!-- ===== event log ===== -->
+    <section class="panel log" aria-labelledby="hLog">
+      <div class="panel-head">
+        <h2 id="hLog">Live Packet / Diagnostic Event Log</h2>
+        <button type="button" class="link-btn" id="btnClear">Clear</button>
+      </div>
+      <div class="log-list" id="log" role="log" aria-live="off" tabindex="0"></div>
+    </section>
+    </div>
+
+    <div class="col col-right">
+    <!-- ===== control panel ===== -->
+    <section class="panel controls" aria-labelledby="hCtl">
+      <div class="panel-head">
+        <h2 id="hCtl">Control Panel</h2>
+        <span class="pill" id="simState" data-on="1">RUNNING</span>
+      </div>
+      <div class="ctl-body">
+        <div>
+          <span class="lbl" id="lblNat">NAT Mode</span>
+          <div class="seg" id="segNat" role="group" aria-labelledby="lblNat">
+            <button type="button" data-v="fullcone" aria-pressed="true">Full Cone</button>
+            <button type="button" data-v="symmetric" aria-pressed="false">Symmetric NAT</button>
+            <button type="button" data-v="double" aria-pressed="false">Double NAT</button>
+          </div>
+        </div>
+        <div>
+          <span class="lbl" id="lblConn">Connection Mode</span>
+          <div class="seg" id="segConn" role="group" aria-labelledby="lblConn">
+            <button type="button" data-v="p2p" aria-pressed="true">Direct P2P</button>
+            <button type="button" data-v="relay" aria-pressed="false">FRP Relay Tunnel</button>
+          </div>
+        </div>
+        <div class="sliders">
+          <div>
+            <div class="slider-head"><label for="sLat">Base Latency</label><output id="oLat" for="sLat">40 ms</output></div>
+            <input type="range" id="sLat" min="5" max="200" step="1" value="40">
+          </div>
+          <div>
+            <div class="slider-head"><label for="sLoss">Packet Loss</label><output id="oLoss" for="sLoss">2 %</output></div>
+            <input type="range" id="sLoss" min="0" max="40" step="1" value="2">
+          </div>
+          <div>
+            <div class="slider-head"><label for="sJit">Jitter</label><output id="oJit" for="sJit">10 ms</output></div>
+            <input type="range" id="sJit" min="0" max="80" step="1" value="10">
+          </div>
+        </div>
+        <div>
+          <span class="lbl" id="lblFault">Fault Injection</span>
+          <div class="faults" id="faults" role="group" aria-labelledby="lblFault">
+            <button type="button" data-v="normal" aria-pressed="true"><span>Normal</span></button>
+            <button type="button" data-v="firewall" aria-pressed="false"><span>Firewall Block <small>(getsockopt)</small></span></button>
+            <button type="button" data-v="port" aria-pressed="false"><span>Port Mismatch</span></button>
+            <button type="button" data-v="hairpin" aria-pressed="false"><span>NAT Hairpin Loop / Timeout</span></button>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" id="btnPause" aria-pressed="false">
+            <svg class="ic-pause" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/></svg>
+            <svg class="ic-play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.2 10.5 6l-8 4.8z"/></svg>
+            <span id="btnPauseLabel">Pause</span>
+          </button>
+          <button type="button" class="btn primary" id="btnBurst">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7 0.5 2 7h3l-1 4.5L9.5 4.5h-3z"/></svg>
+            <span>Burst 10 Packets</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== diagnostics ===== -->
+    <section class="panel diagnostics" aria-labelledby="hDiag">
+      <div class="panel-head">
+        <h2 id="hDiag">Diagnostics &amp; Fix Hints</h2>
+        <span class="pill" id="diagCount">0 hints</span>
+      </div>
+      <p class="rootcause" id="rootCause"></p>
+      <div class="hints" id="hints"></div>
+    </section>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ================= helpers ================= */
+  var $ = function (id) { return document.getElementById(id); };
+  var TAU = Math.PI * 2;
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+  function hexA(hex, a) { var n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
+  function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+  function rr(g, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  /* ================= constants ================= */
+  var ADDR = { host: '192.168.1.10', wan: '203.0.113.42', relay: 'relay.example.net', relayPort: 7000, player: '198.51.100.77', port: 25565, badPort: 41000 };
+  var NAT_NAME = { fullcone: 'Full Cone', symmetric: 'Symmetric NAT', double: 'Double NAT' };
+  var NAT_FULL = { fullcone: 'Full Cone NAT', symmetric: 'Symmetric NAT', double: 'Double NAT' };
+  var NAT_NOTE = { fullcone: 'stable mapping, P2P friendly', symmetric: 'endpoint-dependent mapping, P2P fails', double: 'two translation layers (CGNAT)' };
+  var CONN_NAME = { p2p: 'Direct P2P', relay: 'FRP Relay Tunnel' };
+  var FAULT_NAME = { normal: 'Normal', firewall: 'Firewall Block (getsockopt)', port: 'Port Mismatch', hairpin: 'NAT Hairpin Loop / Timeout' };
+  var FAULT_SHORT = { normal: 'none', firewall: 'firewall block', port: 'port mismatch', hairpin: 'hairpin loop' };
+
+  var VIS_MIN = 200;      // minimum visual one-way trip (ms)
+  var VIS_SCALE = 3.0;    // visual ms per simulated network ms
+  var HOLD_MS = 26;       // visual forwarding hold at a transit node
+  var TICK_MS = 80;       // game tick (host -> player)
+  var INPUT_MS = 150;     // player input (player -> host)
+  var MAX_RETRIES = 2;
+  var WIN = 60;           // delivery-rate window (logical packets)
+  var CHART_N = 120;      // sparkline points (0.5 s each => 60 s)
+  var CHART_STEP = 500;
+
+  var C = { sky: '#38bdf8', green: '#34d399', amber: '#fbbf24', red: '#f87171', violet: '#c084fc', text: '#e8eef8', muted: '#9aabc4', dim: '#6b7c95' };
+  var FONT_SANS = '"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif';
+  var FONT_MONO = 'ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","Courier New",monospace';
+  var NODE_DEF = {
+    host:   { title: 'Host Game Server', color: '#7dd3fc', icon: 'server' },
+    router: { title: 'Home Router (NAT)', color: '#f472b6', icon: 'router' },
+    relay:  { title: 'Public Relay',     color: '#2dd4bf', icon: 'cloud' },
+    player: { title: 'Remote Player',    color: '#86efac', icon: 'pad' }
+  };
+
+  /* ================= state ================= */
+  var S = {
+    nat: 'fullcone', conn: 'p2p', fault: 'normal',
+    latency: 40, loss: 2, jitter: 10,
+    paused: false,
+    now: 0, lastTs: 0, t0: 0,
+    tickAcc: 0, inAcc: 0, burstLeft: 0, burstAcc: 0, chartAcc: 0, metAcc: 0, sumAcc: 0,
+    pid: 0, seq: 0,
+    packets: [], fx: [],
+    pending: new Map(),
+    win: [],
+    stats: { sent: 0, acked: 0, delivered: 0, dropped: 0, dropUp: 0, dropDown: 0, retrans: 0, abandoned: 0, inDelivered: 0 },
+    tput: [],
+    rttRecent: [], chart: [], lastRtt: null,
+    srtt: 80, rto: 300, rate: null,
+    layout: null, queue: {},
+    fps: 60, fpsAcc: 0, fpsN: 0,
+    chartDirty: true, chartW: 0, chartH: 0,
+    lastLog: {}
+  };
+  for (var ci = 0; ci < CHART_N; ci++) S.chart.push({ v: null, to: false });
+
+  var mc = document.createElement('canvas').getContext('2d');
+  function textW(s, font) { mc.font = font; return mc.measureText(s).width; }
+  function rtoVisual() { return 2 * VIS_MIN + S.rto * VIS_SCALE + 80 + 2 * S.jitter * VIS_SCALE * 0.55; }
+  function recomputeRto() {
+    S.rto = clamp(2 * S.srtt + 80 + 2 * S.jitter, 2 * S.latency + 160, 1500);
+    S.chartDirty = true;            // keep the chart's RTO line / annotation in step with the HUD
+  }
+
+  /* ================= node text ================= */
+  function nodeInfo() {
+    var f = S.fault, c = S.conn, n = S.nat;
+    var host = { addr: ADDR.host + ':' + ADDR.port, sub: 'listening :' + ADDR.port, subColor: C.muted, tag: '', tagColor: C.red, active: true };
+    var router = { addr: ADDR.wan, sub: 'maps WAN :' + ADDR.port, subColor: C.muted, tag: '', tagColor: C.amber, active: true };
+    if (n === 'symmetric') router.sub = 'per-destination ports';
+    if (n === 'double') { router.sub = 'maps :' + ADDR.port + ' (2 layers)'; router.tag = '2× NAT'; }
+    if (f === 'port') { router.sub = 'maps WAN :' + ADDR.badPort + ' ✕'; router.subColor = C.red; router.tag = 'PORT ≠'; router.tagColor = C.red; }
+    if (f === 'hairpin' && c === 'p2p') { router.sub = 'loopback / timeout'; router.subColor = C.amber; router.tag = 'LOOP'; router.tagColor = C.amber; }
+    if (f === 'firewall') { host.sub = 'inbound :' + ADDR.port + ' blocked'; host.subColor = C.red; host.tag = 'BLOCKED'; host.tagColor = C.red; }
+    var relay = { addr: ADDR.relay + ':' + ADDR.relayPort, sub: c === 'relay' ? 'visitor :' + ADDR.port : 'standby', subColor: c === 'relay' ? C.muted : C.dim, tag: c === 'relay' ? '' : 'STANDBY', tagColor: C.dim, active: c === 'relay' };
+    if (c === 'relay' && f === 'port') { relay.sub = 'visitor :' + ADDR.badPort + ' ✕'; relay.subColor = C.red; relay.tag = 'NO :' + ADDR.port; relay.tagColor = C.red; }
+    var player = { addr: ADDR.player, sub: c === 'relay' ? '→ ' + ADDR.relay + ':' + ADDR.port : '→ ' + ADDR.wan + ':' + ADDR.port, subColor: C.muted, tag: '', tagColor: C.dim, active: true };
+    return { host: host, router: router, relay: relay, player: player };
+  }
+
+  /* ================= layout ================= */
+  function computeLayout(w, h) {
+    var portrait = (w / h) < 1.25;
+    var info = nodeInfo(), keys = ['host', 'router', 'relay', 'player'];
+    for (var ki = 0; ki < keys.length; ki++) info[keys[ki]].title = NODE_DEF[keys[ki]].title;
+    var sc = 1, cardW = 0, cardH = 0, maxText = 0, i, k;
+    for (var s = 1; s > 0.69; s -= 0.06) {
+      sc = s; maxText = 0;
+      for (i = 0; i < keys.length; i++) {
+        k = keys[i];
+        maxText = Math.max(maxText,
+          textW(info[k].title, '600 ' + (13 * sc).toFixed(1) + 'px ' + FONT_SANS),
+          textW(info[k].addr, (11.5 * sc).toFixed(1) + 'px ' + FONT_MONO),
+          textW(info[k].sub, (10.5 * sc).toFixed(1) + 'px ' + FONT_MONO));
+      }
+      cardW = Math.ceil(14 + 30 * sc + 9 + maxText + 14);
+      if (cardW <= (portrait ? w - 36 : (w - 120) / 3)) break;
+    }
+    cardH = Math.round(58 * sc);
+    var L = { w: w, h: h, portrait: portrait, sc: sc, cardW: cardW, cardH: cardH, lane: portrait ? 4 : 4.5, nodes: {}, info: info, bypassX: 0 };
+    function put(key, cx, cy) {
+      L.nodes[key] = { k: key, cx: cx, cy: cy, w: cardW, h: cardH, x: cx - cardW / 2, y: cy - cardH / 2, color: NODE_DEF[key].color, icon: NODE_DEF[key].icon, t: info[key] };
+    }
+    if (!portrait) {
+      var yT = Math.round(h * 0.35), yB = Math.round(h * 0.77);
+      put('host', Math.max(cardW / 2 + 14, w * 0.12), yT);
+      put('router', w / 2, yT);
+      put('player', Math.min(w - cardW / 2 - 14, w * 0.88), yT);
+      put('relay', w / 2, yB);
+    } else {
+      put('host', w / 2, h * 0.105);
+      put('router', w / 2, h * 0.37);
+      put('relay', w / 2, h * 0.635);
+      put('player', w / 2, h * 0.9);
+      L.bypassX = w - Math.max(20, Math.round(w * 0.06));
+    }
+    return L;
+  }
+
+  function relayout() {
+    var cv = $('topo'), w = cv.clientWidth, h = cv.clientHeight;
+    if (w < 40 || h < 40) { S.layout = null; return; }
+    S.layout = computeLayout(w, h);
+    for (var i = 0; i < S.packets.length; i++) {
+      var p = S.packets[i];
+      if (!p.legs || !p.legs.length) continue;
+      var f = p.total > 0 ? clamp((S.now - p.born) / p.total, 0, 1) : 1;
+      makeLegs(p);
+      p.born = S.now - f * p.total;
+    }
+    S.chartDirty = true;
+  }
+
+  function edgePoint(A, B) {
+    var dx = B.cx - A.cx, dy = B.cy - A.cy;
+    if (Math.abs(dx) >= Math.abs(dy)) return { x: A.cx + (dx >= 0 ? A.w / 2 : -A.w / 2), y: A.cy };
+    return { x: A.cx, y: A.cy + (dy >= 0 ? A.h / 2 : -A.h / 2) };
+  }
+  function pathPoints(a, b) {
+    var L = S.layout, A = L.nodes[a], B = L.nodes[b];
+    if (L.portrait && ((a === 'router' && b === 'player') || (a === 'player' && b === 'router'))) {
+      var rp = { x: L.nodes.router.cx + L.cardW / 2, y: L.nodes.router.cy };
+      var pp = { x: L.nodes.player.cx + L.cardW / 2, y: L.nodes.player.cy };
+      var c1 = { x: L.bypassX, y: rp.y }, c2 = { x: L.bypassX, y: pp.y };
+      return a === 'router' ? [rp, c1, c2, pp] : [pp, c2, c1, rp];
+    }
+    return [edgePoint(A, B), edgePoint(B, A)];
+  }
+  function polyLen(pts) {
+    var t = 0;
+    for (var i = 0; i < pts.length - 1; i++) t += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    return t;
+  }
+  function offsetPoly(pts, off) {
+    var n = pts.length, segN = [], out = [], i;
+    for (i = 0; i < n - 1; i++) {
+      var dx = pts[i + 1].x - pts[i].x, dy = pts[i + 1].y - pts[i].y, len = Math.hypot(dx, dy) || 1;
+      segN.push({ x: -dy / len, y: dx / len });
+    }
+    for (i = 0; i < n; i++) {
+      var a = segN[Math.max(0, i - 1)], b = segN[Math.min(n - 2, i)];
+      out.push({ x: pts[i].x + (a.x + b.x) * off, y: pts[i].y + (a.y + b.y) * off });
+    }
+    return out;
+  }
+  function truncPoly(pts, f) {
+    var d = polyLen(pts) * f, out = [pts[0]];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+      if (d <= l) {
+        var t = l ? d / l : 0;
+        out.push({ x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t });
+        return out;
+      }
+      out.push(pts[i + 1]); d -= l;
+    }
+    return out;
+  }
+  function polyPos(pts, f) {
+    var total = 0, i, segs = [];
+    for (i = 0; i < pts.length - 1; i++) { var l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y); segs.push(l); total += l; }
+    var d = clamp(f, 0, 1) * total;
+    for (i = 0; i < segs.length; i++) {
+      if (d <= segs[i] || i === segs.length - 1) {
+        var t = segs[i] ? clamp(d / segs[i], 0, 1) : 0;
+        var x0 = pts[i].x, y0 = pts[i].y, x1 = pts[i + 1].x, y1 = pts[i + 1].y;
+        return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, ang: Math.atan2(y1 - y0, x1 - x0) };
+      }
+      d -= segs[i];
+    }
+    return { x: pts[0].x, y: pts[0].y, ang: 0 };
+  }
+
+  /* ================= packet model ================= */
+  function makeLegs(p) {
+    if (!S.layout) { p.legs = []; p.total = 0; return; }
+    var L = S.layout, route = p.route, geos = [], i, sumLen = 0;
+    var endLeg = route.length - 2, frac = 1;
+    if (p.drop) { endLeg = p.drop.leg; frac = p.drop.frac; }
+    for (i = 0; i <= endLeg; i++) {
+      var pts = pathPoints(route[i], route[i + 1]);
+      var lane = (i % 2 === 0 ? -1 : 1) * L.lane * (p.dir === 1 ? 1 : -1);
+      pts = offsetPoly(pts, lane);
+      if (i === endLeg && frac < 1) pts = truncPoly(pts, frac);
+      var len = polyLen(pts);
+      geos.push({ pts: pts, len: len });
+      sumLen += len;
+    }
+    var transit = Math.max(0, geos.length - 1);
+    var extra = p.extraHold || 0;
+    var total = VIS_MIN + p.delay * VIS_SCALE + extra + transit * HOLD_MS;
+    var moveBudget = Math.max(80, total - transit * HOLD_MS);
+    var legs = [];
+    for (i = 0; i < geos.length; i++) {
+      var g = geos[i];
+      legs.push({ pts: g.pts, dur: sumLen > 0 ? moveBudget * (g.len / sumLen) : moveBudget / geos.length, hold: false });
+      if (i < geos.length - 1) {
+        var end = g.pts[g.pts.length - 1], prev = g.pts[g.pts.length - 2];
+        var bl = Math.hypot(end.x - prev.x, end.y - prev.y) || 1;
+        legs.push({ x: end.x, y: end.y, bx: (end.x - prev.x) / bl, by: (end.y - prev.y) / bl, dur: HOLD_MS + (i === 0 ? extra : 0), hold: true, node: route[i + 1] });
+      }
+    }
+    var acc = 0;
+    for (i = 0; i < legs.length; i++) { acc += legs[i].dur; legs[i].end = acc; }
+    p.legs = legs; p.total = acc;
+  }
+
+  function modelDelay() {
+    var over = (S.conn === 'relay' ? 14 : 0) + (S.nat === 'double' ? 12 : 0) + (S.nat === 'symmetric' ? 6 : 0);
+    var j = (Math.random() * 2 - 1) * S.jitter;          // zero-mean ±jitter (matches the RTO math)
+    return { d: Math.max(0, S.latency / 2 + over + j), j: j };
+  }
+  function isDelayed(m) { return S.jitter >= 20 && Math.abs(m.j) > S.jitter * 0.72; }
+  function routeFor(kind) {
+    var up = kind === 'out';
+    if (S.conn === 'relay') return up ? ['host', 'router', 'relay', 'player'] : ['player', 'relay', 'router', 'host'];
+    return up ? ['host', 'router', 'player'] : ['player', 'router', 'host'];
+  }
+  function planRoute(kind) {
+    var route = routeFor(kind);
+    if (kind === 'out' && hairpinActive()) route = ['host', 'router', 'host', 'router', 'host', 'router'];
+    return route;
+  }
+  function hairpinActive() { return S.fault === 'hairpin' && S.conn === 'p2p'; }   // an outbound-only relay tunnel never loops back
+
+  function planDrop(kind, route) {
+    var up = kind === 'out', relayPath = route.length === 4, last = route.length - 2, f = S.fault;
+    if (f === 'firewall' && !up) return { leg: last, frac: 0.84, code: 'firewall', reason: 'firewall blocks inbound :' + ADDR.port + ' at the host' };
+    if (f === 'port' && !up) {
+      return relayPath
+        ? { leg: 0, frac: 0.88, code: 'port', reason: 'relay has no :' + ADDR.port + ' listener (remotePort ' + ADDR.badPort + ')' }
+        : { leg: 0, frac: 0.86, code: 'port', reason: 'NAT has no session for :' + ADDR.port + ' (mapped :' + ADDR.badPort + ')' };
+    }
+    if (hairpinActive()) {
+      return up
+        ? { leg: last, frac: 0.9, code: 'hairpin', reason: 'hairpin loop — TTL exceeded / NAT timeout' }
+        : { leg: relayPath ? 1 : 0, frac: relayPath ? 0.62 : 0.86, code: 'hairpin', reason: 'no NAT session — mapping timed out' };
+    }
+    if (S.conn === 'p2p' && S.nat === 'symmetric' && Math.random() < 0.86) {
+      return { leg: up ? 1 : 0, frac: up ? 0.34 : 0.86, code: 'symmetric', reason: 'symmetric NAT — endpoint-dependent mapping' };
+    }
+    if (S.conn === 'p2p' && S.nat === 'double' && Math.random() < 0.55) {
+      return { leg: up ? 1 : 0, frac: up ? 0.34 : 0.86, code: 'double', reason: '2nd NAT layer — no mapping for :' + ADDR.port };
+    }
+    if (Math.random() < S.loss / 100) {
+      var spots = up
+        ? (relayPath ? [[1, 0.34, 'Home Router (WAN)'], [2, 0.42, 'Public Relay']] : [[1, 0.34, 'Home Router (WAN)']])
+        : (relayPath ? [[0, 0.5, 'Public Relay'], [1, 0.62, 'Home Router (WAN)'], [2, 0.5, 'LAN']] : [[0, 0.5, 'Home Router (WAN)'], [1, 0.5, 'LAN']]);
+      var sp = spots[(Math.random() * spots.length) | 0];
+      return { leg: sp[0], frac: sp[1], code: 'loss', reason: 'packet loss ' + S.loss + '% at ' + sp[2] };
+    }
+    return null;
+  }
+
+  function makePacket(kind, seq, retrans, burst) {
+    var m = modelDelay(), up = kind === 'out', del = isDelayed(m);
+    var p = {
+      id: ++S.pid, kind: kind, dir: up ? 1 : -1, seq: seq, retrans: !!retrans, burst: !!burst,
+      type: retrans ? 'retrans' : (del ? 'delayed' : 'normal'),
+      delay: m.d, extraHold: del ? Math.abs(m.j) * VIS_SCALE * 0.55 : 0,
+      bytes: kind === 'out' ? 96 + ((Math.random() * 220) | 0) : (kind === 'ack' ? 64 : 40 + ((Math.random() * 60) | 0)),
+      born: S.now, route: planRoute(kind), drop: null, legs: null, total: 0, vis: null
+    };
+    p.drop = planDrop(kind, p.route);
+    makeLegs(p);
+    S.packets.push(p);
+    return p;
+  }
+
+  function newLogical(burst) {
+    var seq = ++S.seq, p = makePacket('out', seq, false, burst);
+    S.stats.sent++;
+    S.pending.set(seq, { seq: seq, deadline: S.now + rtoVisual(), retries: 0, wait: 0, delay: p.delay, bytes: p.bytes });
+    S.win.push({ seq: seq, ok: false, t0: S.now });
+    if (S.win.length > WIN) S.win.shift();
+    if (burst && S.layout) {
+      var a = pathPoints('host', 'router')[0];
+      S.fx.push({ type: 'pulse', x: a.x, y: a.y, t0: S.now, life: 420, rgb: '56,189,248' });
+    }
+  }
+
+  function onAck(p) {
+    var pe = S.pending.get(p.seq);
+    if (!pe) return;                       // duplicate ACK or already abandoned
+    S.pending.delete(p.seq);
+    var rtt = pe.wait + pe.delay + p.delay;
+    S.stats.acked++;
+    if (pe.retries === 0) { S.srtt = S.srtt * 0.875 + rtt * 0.125; recomputeRto(); }
+    S.rttRecent.push({ v: rtt, to: pe.retries > 0 });
+    S.tput.push({ t: S.now, b: pe.bytes });
+    for (var i = S.win.length - 1; i >= 0; i--) if (S.win[i].seq === p.seq) { S.win[i].ok = true; break; }
+  }
+
+  function finalize(p) {
+    var last = p.legs[p.legs.length - 1], q = polyPos(last.pts, 1);
+    if (p.drop) {
+      S.stats.dropped++;
+      if (p.dir === 1) S.stats.dropUp++; else S.stats.dropDown++;
+      S.fx.push({ type: 'drop', x: q.x, y: q.y, t0: S.now, life: 640, seed: p.id * 1.7 });
+      var what = p.kind === 'out' ? 'seq ' + p.seq + (p.retrans ? ' (retx)' : '') : (p.kind === 'ack' ? 'ACK ' + p.seq : 'player input');
+      logEv('drop-' + p.drop.code + '-' + (p.dir === 1 ? 'u' : 'd'), 'bad', 'DROP ' + what + ' — ' + p.drop.reason);
+      return;
+    }
+    if (p.kind === 'out') { S.stats.delivered++; makePacket('ack', p.seq, false, false); }
+    else if (p.kind === 'ack') onAck(p);
+    else S.stats.inDelivered++;
+  }
+
+  function checkRetransmits() {
+    if (!S.pending.size) return;
+    S.pending.forEach(function (pe, seq) {
+      if (S.now < pe.deadline) return;
+      if (pe.retries >= MAX_RETRIES) {
+        S.pending.delete(seq);
+        S.stats.abandoned++;
+        logEv('abandon', 'bad', 'Seq ' + seq + ' abandoned after ' + MAX_RETRIES + ' retransmissions');
+        return;
+      }
+      pe.retries++; pe.wait += S.rto;
+      var p = makePacket('out', seq, true, false);
+      pe.delay = p.delay; pe.bytes = p.bytes;
+      pe.deadline = S.now + rtoVisual();
+      S.stats.retrans++;
+      S.rttRecent.push({ v: S.rto, to: true });
+      logEv('retx', 'warn', 'Retransmit seq ' + seq + ' (attempt ' + pe.retries + '/' + MAX_RETRIES + ', RTO ' + Math.round(S.rto) + ' ms)');
+    });
+  }
+
+  /* ================= simulation step ================= */
+  function step(dt) {
+    S.now += dt;
+    var i, p;
+    S.tickAcc += dt;
+    while (S.tickAcc >= TICK_MS) { S.tickAcc -= TICK_MS; newLogical(false); }
+    S.inAcc += dt;
+    while (S.inAcc >= INPUT_MS) { S.inAcc -= INPUT_MS; makePacket('in', 0, false, false); }
+    if (S.burstLeft > 0) {
+      S.burstAcc += dt;
+      while (S.burstLeft > 0 && S.burstAcc >= 20) { S.burstAcc -= 20; S.burstLeft--; newLogical(true); }
+    }
+    checkRetransmits();
+    for (i = S.packets.length - 1; i >= 0; i--) {
+      p = S.packets[i];
+      if (!p.legs || !p.legs.length) { S.packets.splice(i, 1); continue; }
+      if (S.now - p.born >= p.total) { S.packets.splice(i, 1); finalize(p); }
+    }
+    S.chartAcc += dt;
+    while (S.chartAcc >= CHART_STEP) { S.chartAcc -= CHART_STEP; sampleChart(); }
+    S.metAcc += dt;
+    if (S.metAcc >= 250) { S.metAcc = 0; updateMetrics(); }
+    S.sumAcc += dt;
+    if (S.sumAcc >= 10000) { S.sumAcc = 0; summaryLog(); }
+  }
+
+  function sampleChart() {
+    var acc = [], to = false, had = false, i, s, sum = 0;
+    for (i = 0; i < S.rttRecent.length; i++) { s = S.rttRecent[i]; acc.push(s.v); if (s.to) to = true; had = true; }
+    S.rttRecent.length = 0;
+    if (had) { for (i = 0; i < acc.length; i++) sum += acc[i]; S.chart.push({ v: sum / acc.length, to: to }); }
+    else if (S.pending.size > 0) S.chart.push({ v: S.rto, to: true });
+    else S.chart.push({ v: null, to: false });
+    while (S.chart.length > CHART_N) S.chart.shift();
+    S.lastRtt = S.chart[S.chart.length - 1];
+    S.chartDirty = true;
+    updateChartHead();
+  }
+
+  function updateChartHead() {
+    var mn = Infinity, mx = 0, sum = 0, n = 0, i, v;
+    for (i = 0; i < S.chart.length; i++) { v = S.chart[i].v; if (v === null) continue; n++; sum += v; if (v < mn) mn = v; if (v > mx) mx = v; }
+    var last = S.lastRtt;
+    if (last && last.v !== null) {
+      setText($('rttNow'), String(Math.round(last.v)));
+      $('rttNow').style.color = last.to ? '#fca5a5' : '#38bdf8';
+      setText($('rttNowLbl'), last.to ? 'ms · retx / timeout' : 'ms latest');
+    }
+    setText($('rttAvg'), n ? 'avg ' + Math.round(sum / n) + ' ms' : 'avg —');
+    setText($('rttMin'), n ? 'min ' + Math.round(mn) + ' ms' : 'min —');
+    setText($('rttMax'), n ? 'max ' + Math.round(mx) + ' ms' : 'max —');
+    setText($('rtoNow'), 'RTO ' + Math.round(S.rto) + ' ms');
+  }
+
+  function updateMetrics() {
+    var i, ok = 0, res = 0, n = S.win.length;
+    for (i = 0; i < n; i++) {
+      var w = S.win[i];
+      if (!(w.ok || !S.pending.has(w.seq))) continue;   // still in flight (a retransmission keeps the seq pending)
+      res++;
+      if (w.ok) ok++;
+    }
+    S.rate = res ? ok / res * 100 : null;
+    var cut = S.now - 2000;
+    while (S.tput.length && S.tput[0].t < cut) S.tput.shift();
+    var bytes = 0;
+    for (i = 0; i < S.tput.length; i++) bytes += S.tput[i].b;
+    var span = clamp(S.now - S.t0, 500, 2000) / 1000;
+    var pps = S.tput.length / span, kbps = bytes * 8 / 1000 / span;
+
+    setText($('mDel'), S.rate === null ? '—' : S.rate.toFixed(1) + '%');
+    $('mDel').style.color = S.rate === null ? '' : (S.rate >= 97 ? '#6ee7b7' : (S.rate >= 85 ? '#fcd34d' : '#fca5a5'));
+    setText($('mDelS'), res ? ok + ' / ' + res + ' ACKed · last ' + WIN + ' pkts' : 'waiting for traffic');
+    setText($('mTput'), pps.toFixed(1) + ' pps');
+    setText($('mTputS'), kbps.toFixed(1) + ' Kbps' + (S.tput.length ? ' · avg ' + Math.round(bytes / S.tput.length) + ' B/pkt' : ''));
+    setText($('mDrop'), String(S.stats.dropped));
+    setText($('mDropS'), '↑ ' + S.stats.dropUp + ' out · ↓ ' + S.stats.dropDown + ' in');
+    setText($('mRetx'), String(S.stats.retrans));
+    setText($('mRetxS'), 'RTO ' + Math.round(S.rto) + ' ms · ' + S.stats.abandoned + ' abandoned');
+    applyStatus();
+  }
+
+  function summaryLog() {
+    var st = S.stats, i, sum = 0, n = 0;
+    for (i = 0; i < S.chart.length; i++) if (S.chart[i].v !== null) { sum += S.chart[i].v; n++; }
+    logEv('sum', 'info', '10 s summary — sent ' + st.sent + ', ACKed ' + st.acked + ' (' + (st.sent ? (st.acked / st.sent * 100).toFixed(1) : '0.0') +
+      '%), dropped ' + st.dropped + ', retransmitted ' + st.retrans + ', avg RTT ' + (n ? Math.round(sum / n) : '—') + ' ms');
+  }
+
+  /* ================= event log ================= */
+  var logBox = null, logAuto = true;
+  function fmtClock(ms) {
+    var s = Math.floor(ms / 1000), m = Math.floor(s / 60);
+    s -= m * 60;
+    var t = Math.floor((ms % 1000) / 100);
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s + '.' + t;
+  }
+  function logEv(key, lvl, msg) {
+    var last = S.lastLog[key], now = S.now;
+    if (last && now - last.t < 2000 && last.row.parentNode === logBox) {
+      last.n++; last.t = now; last.msg.textContent = msg; last.cnt.textContent = '×' + last.n;
+      if (logAuto) logBox.scrollTop = logBox.scrollHeight;
+      return;
+    }
+    var row = document.createElement('div'); row.className = 'log-row lvl-' + lvl;
+    var ts = document.createElement('span'); ts.className = 'ts'; ts.textContent = fmtClock(now);
+    var m = document.createElement('span'); m.className = 'msg'; m.textContent = msg;
+    var c = document.createElement('span'); c.className = 'cnt';
+    row.appendChild(ts); row.appendChild(m); row.appendChild(c);
+    logBox.appendChild(row);
+    S.lastLog[key] = { t: now, n: 1, row: row, msg: m, cnt: c };
+    while (logBox.children.length > 180) logBox.removeChild(logBox.firstChild);
+    if (logAuto) logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  /* ================= status / hints ================= */
+  function statusInfo() {
+    var f = S.fault, c = S.conn, n = S.nat, r = S.rate;
+    var path = CONN_NAME[c], nat = NAT_FULL[n];
+    var note = hairpinActive() ? '' : (f === 'hairpin' ? ' · hairpin loop bypassed by the outbound relay tunnel' : '');
+    if (f === 'firewall') return { level: 'critical', main: 'BLOCKED', sub: 'Firewall drops inbound :' + ADDR.port + ' · ' + path };
+    if (f === 'port') return { level: 'critical', main: 'BLOCKED', sub: 'Port mismatch — peer dials :' + ADDR.port + ', exposed :' + ADDR.badPort };
+    if (hairpinActive()) return { level: 'critical', main: 'LOOP / TIMEOUT', sub: 'NAT hairpin loop — traffic never leaves the router' };
+    if (c === 'p2p' && n === 'symmetric') return { level: 'critical', main: 'P2P FAILING', sub: 'Symmetric NAT defeats hole punching — use FRP Relay' };
+    if (c === 'p2p' && n === 'double') return { level: 'degraded', main: 'DEGRADED', sub: 'Double NAT — 2nd layer drops most P2P packets' };
+    var d = r === null ? '—' : r.toFixed(0) + '%';
+    if (r === null || r >= 97) return { level: 'healthy', main: 'HEALTHY', sub: path + ' · ' + nat + ' · delivery ' + d + note };
+    if (r >= 85) return { level: 'degraded', main: 'DEGRADED', sub: path + ' · ' + nat + ' · delivery ' + d + note };
+    return { level: 'critical', main: 'IMPAIRED', sub: path + ' · ' + nat + ' · delivery ' + d + note };
+  }
+  function applyStatus() {
+    var st = statusInfo(), b = $('statusBadge');
+    if (S.paused) { st = { level: 'paused', main: 'PAUSED', sub: st.sub }; }
+    if (b.getAttribute('data-level') !== st.level) b.setAttribute('data-level', st.level);
+    setText($('sbMain'), st.main);
+    setText($('sbSub'), st.sub);
+  }
+
+  function rootCause() {
+    var f = S.fault, c = S.conn, n = S.nat;
+    if (f === 'firewall') return 'Inbound packets to ' + ADDR.host + ':' + ADDR.port + ' are dropped at the host — outbound leaves, no ACK comes back.';
+    if (f === 'port') return c === 'relay'
+      ? 'The relay exposes :' + ADDR.badPort + ' but the player dials :' + ADDR.port + ' — every return packet is rejected at the relay.'
+      : 'The NAT maps the host to ' + ADDR.wan + ':' + ADDR.badPort + ' while the player dials :' + ADDR.port + ' — no matching session, all ACKs dropped.';
+    if (f === 'hairpin') return c === 'p2p'
+      ? 'The router reflects LAN → WAN → LAN packets back to the host (hairpin) and the NAT session times out.'
+      : 'Hairpin (NAT loopback) only breaks LAN → WAN → LAN P2P traffic — the FRP relay dials out, so it never loops back.';
+    if (c === 'p2p' && n === 'symmetric') return 'Symmetric NAT gives every destination a different port, so the hole-punched P2P path never matches.';
+    if (c === 'p2p' && n === 'double') return 'A second NAT layer (CGNAT) in front of ' + ADDR.wan + ' has no mapping for :' + ADDR.port + '.';
+    if (c === 'relay') return 'No blocking fault — the FRP tunnel carries the game through ' + ADDR.relay + ':' + ADDR.relayPort + '.';
+    return 'No blocking fault — Full Cone NAT keeps ' + ADDR.wan + ':' + ADDR.port + ' open for direct P2P.';
+  }
+
+  function buildHints() {
+    var f = S.fault, c = S.conn, n = S.nat, H = [];
+    var frpc = 'frpc.toml → serverAddr = "' + ADDR.relay + '"\n              serverPort = ' + ADDR.relayPort + '\n              [[proxies]] localPort = ' + ADDR.port + ', remotePort = ' + ADDR.port;
+    if (f === 'firewall') {
+      H.push({ sev: 'crit', t: 'Inbound to ' + ADDR.host + ':' + ADDR.port + ' is blocked at the host', b: 'Packets reach the host boundary and vanish before the game socket. A local firewall rule — or a socket that fails its option check (getsockopt SO_REUSEADDR / SO_ERROR) — rejects the listener.', c: 'netsh advfirewall firewall add rule name=NetPulse dir=in action=allow protocol=UDP localport=' + ADDR.port });
+      H.push({ sev: 'warn', t: 'Confirm the listener is bound to every interface', b: 'The server must listen on 0.0.0.0:' + ADDR.port + ' (not 127.0.0.1) and the socket must not be in an error state.', c: 'ss -lunp | grep ' + ADDR.port + '\nnetstat -ano | findstr ' + ADDR.port });
+      H.push({ sev: 'info', t: 'Re-test from outside the LAN', b: 'After opening the rule, verify reachability from the remote player network.', c: 'nc -vzu ' + ADDR.wan + ' ' + ADDR.port });
+    } else if (f === 'port') {
+      H.push({ sev: 'crit', t: 'External port does not match the game port', b: 'The player sends to :' + ADDR.port + ', but ' + (c === 'relay' ? 'the relay exposes remotePort ' + ADDR.badPort : 'the NAT maps the host to ' + ADDR.wan + ':' + ADDR.badPort) + '. Return traffic finds no matching session, so every ACK is dropped.', c: c === 'relay' ? 'frpc.toml → [[proxies]] remotePort = ' + ADDR.port : 'Router port-forward: WAN ' + ADDR.port + ' → ' + ADDR.host + ':' + ADDR.port + ' (TCP + UDP)' });
+      H.push({ sev: 'warn', t: 'Check what the outside world actually sees', b: 'Compare the mapped port with the port the player dials, from a network outside the LAN.', c: 'nc -vzu ' + ADDR.wan + ' ' + ADDR.port + '\nnmap -sU -p ' + ADDR.port + ' ' + ADDR.wan });
+      H.push({ sev: 'info', t: 'Pin the mapping', b: 'Use a static port-forward (or DMZ) so the public address never changes between sessions.' });
+    } else if (hairpinActive()) {
+      H.push({ sev: 'crit', t: 'NAT hairpin (loopback) failure — traffic never leaves the router', b: 'LAN → WAN → LAN packets are reflected back toward ' + ADDR.host + ' and time out (TTL exceeded / NAT session timeout). The public IP ' + ADDR.wan + ' cannot be reached from inside the LAN.', c: 'router: NAT Loopback / Hairpin NAT = Enabled' });
+      H.push({ sev: 'warn', t: 'Keep the session alive or bypass the loop', b: 'Send a keepalive at least every 20–30 s so the UDP session table entry does not expire, or connect from a different network.', c: 'keepalive: every 20 s  →  mapping stays valid' });
+      H.push({ sev: 'info', t: 'Or tunnel out through the relay', b: 'FRP keeps a single outbound control connection to ' + ADDR.relay + ':' + ADDR.relayPort + ', so no inbound mapping is needed.', c: frpc });
+    } else if (c === 'p2p' && n === 'symmetric') {
+      H.push({ sev: 'crit', t: 'Symmetric NAT breaks Direct P2P', b: 'Every destination gets a different external port, so the mapping the player learns via STUN does not match the one used by the game stream — about 86% of packets die at the router.', c: 'Switch Connection Mode → FRP Relay Tunnel' });
+      H.push({ sev: 'warn', t: 'Relay the game instead', b: 'The frpc client dials out to the relay; the player connects to the relay, so the NAT mapping never matters.', c: frpc });
+      H.push({ sev: 'info', t: 'Alternatives', b: 'Ask the ISP for a public IPv4, or use a VPN that offers port forwarding.' });
+    } else if (c === 'p2p' && n === 'double') {
+      H.push({ sev: 'crit', t: 'Double NAT (CGNAT): two translation layers', b: 'A port-forward on the home router is not enough — the ISP NAT in front of ' + ADDR.wan + ' has no mapping for :' + ADDR.port + ', so most packets are dropped.', c: 'curl ifconfig.me    # compare with the router WAN IP' });
+      H.push({ sev: 'warn', t: 'Fix: public IP or relay', b: 'Request a public IPv4 from the ISP, or switch to FRP Relay Tunnel — an outbound-only tunnel works behind CGNAT.', c: frpc });
+      H.push({ sev: 'info', t: 'Forward on both layers if you must stay on P2P', b: 'Port-forward :' + ADDR.port + ' on the ISP modem and again on the home router; UPnP cannot cross both.' });
+    } else if (c === 'relay') {
+      H.push({ sev: 'info', t: 'Relay tunnel is healthy', b: 'frpc holds one outbound TCP control channel to ' + ADDR.relay + ':' + ADDR.relayPort + '; the player reaches the game through remotePort ' + ADDR.port + '. Works behind Symmetric and Double NAT.', c: frpc });
+      H.push({ sev: 'info', t: 'Latency budget', b: 'The relay adds roughly 28 ms RTT (one extra hop each way). Use Direct P2P when the NAT allows it.' });
+      if (n !== 'fullcone') H.push({ sev: 'warn', t: 'P2P would fail on this NAT', b: NAT_FULL[n] + ' is active — hole punching is unreliable here, so keep the relay tunnel.' });
+    } else {
+      H.push({ sev: 'info', t: 'Direct P2P path is healthy', b: 'Full Cone NAT keeps a stable mapping ' + ADDR.wan + ':' + ADDR.port + ' ↔ ' + ADDR.host + ':' + ADDR.port + ', so the player can reach the game directly.', c: 'nc -vzu ' + ADDR.wan + ' ' + ADDR.port });
+      H.push({ sev: 'info', t: 'Keep the mapping alive', b: 'Send a keepalive every 20–30 s so the UDP session entry does not expire.' });
+    }
+    if (f === 'hairpin' && c === 'relay') H.push({ sev: 'warn', t: 'Hairpin loop does not reach the relay path', b: 'NAT loopback only breaks LAN → WAN → LAN P2P traffic. The relay tunnel is a single outbound control connection to ' + ADDR.relay + ':' + ADDR.relayPort + ', so it needs no inbound session and keeps flowing.', c: frpc });
+    if (S.loss >= 10) H.push({ sev: 'warn', t: 'High packet loss (' + S.loss + '%)', b: 'Loss triggers RTO retransmissions and spikes in the RTT chart. Check the link, or move the relay closer to the players.' });
+    if (S.jitter >= 40) H.push({ sev: 'warn', t: 'High jitter (' + S.jitter + ' ms)', b: 'Packets are being queued at the router — expect amber (delayed) packets and unstable RTT.' });
+    if (S.latency >= 120) H.push({ sev: 'info', t: 'High base latency (' + S.latency + ' ms)', b: 'Every hop pays this cost; a nearer relay or a direct path will help more than any tuning.' });
+    return H;
+  }
+
+  function renderHints() {
+    var H = buildHints(), box = $('hints'), html = '', i;
+    for (i = 0; i < H.length; i++) html += '<div class="hint" data-sev="' + H[i].sev + '"><i></i><div><h3></h3><p></p>' + (H[i].c ? '<code></code>' : '') + '</div></div>';
+    box.innerHTML = html;
+    var rows = box.children;
+    for (i = 0; i < H.length; i++) {
+      rows[i].querySelector('h3').textContent = H[i].t;
+      rows[i].querySelector('p').textContent = H[i].b;
+      if (H[i].c) rows[i].querySelector('code').textContent = H[i].c;
+    }
+    setText($('diagCount'), H.length + ' hints');
+    setText($('rootCause'), rootCause());
+  }
+
+  function renderFoot() {
+    setText($('fNat'), NAT_NAME[S.nat]);
+    setText($('fPath'), CONN_NAME[S.conn]);
+    setText($('fMap'), S.fault === 'port' ? ADDR.wan + ':' + ADDR.badPort + ' ✕' : (S.nat === 'symmetric' ? ADDR.wan + ':<per-dest>' : ADDR.wan + ':' + ADDR.port));
+    setText($('fFault'), FAULT_SHORT[S.fault]);
+    setText($('fFps'), String(S.fps));
+    setText($('fClock'), fmtClock(S.now));
+  }
+
+  function replanInFlight() {     // topology changed → every live packet must follow the new mode / fault
+    for (var i = 0; i < S.packets.length; i++) {
+      var p = S.packets[i];
+      if (!p.legs || !p.legs.length) continue;
+      var f = p.total > 0 ? clamp((S.now - p.born) / p.total, 0, 1) : 1;
+      p.route = planRoute(p.kind);
+      p.drop = planDrop(p.kind, p.route);
+      if (S.layout) { makeLegs(p); p.born = S.now - f * p.total; }   // keep progress; relayout() rebuilds on the new geometry
+    }
+  }
+
+  function refresh() {
+    replanInFlight();             // in-flight packets adopt the new route / drop plan before the next relayout()
+    S.layout = null;              // node captions changed → relayout on next frame
+    renderHints();
+    applyStatus();
+    renderFoot();
+  }
+
+  /* ================= topology drawing ================= */
+  function strokePoly(g, pts) {
+    g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
+    for (var i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+    g.stroke();
+  }
+  function chevron(g, x, y, ang, col, s) {
+    g.save(); g.translate(x, y); g.rotate(ang);
+    g.beginPath(); g.moveTo(-s, -s); g.lineTo(s * 0.6, 0); g.lineTo(-s, s);
+    g.strokeStyle = col; g.lineWidth = 1.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke();
+    g.restore();
+  }
+  function drawLink(g, pts, active, L) {
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    if (!active) {
+      g.setLineDash([4, 7]); g.lineWidth = 1.25; g.strokeStyle = 'rgba(100,116,139,.4)';
+      strokePoly(g, pts); g.setLineDash([]);
+      return;
+    }
+    g.lineWidth = 8; g.strokeStyle = 'rgba(56,189,248,.05)'; strokePoly(g, pts);
+    var up = offsetPoly(pts, -L.lane), dn = offsetPoly(pts, L.lane);
+    g.lineWidth = 1.3;
+    g.strokeStyle = 'rgba(56,189,248,.28)'; strokePoly(g, up);
+    g.strokeStyle = 'rgba(52,211,153,.28)'; strokePoly(g, dn);
+    var ph = (S.now * 0.035) % 14;
+    g.setLineDash([5, 9]); g.lineWidth = 1.6;
+    g.strokeStyle = 'rgba(125,211,252,.85)'; g.lineDashOffset = -ph; strokePoly(g, up);
+    g.strokeStyle = 'rgba(110,231,183,.8)'; g.lineDashOffset = ph; strokePoly(g, dn);
+    g.setLineDash([]); g.lineDashOffset = 0;
+    var a = polyPos(up, 0.56), b = polyPos(dn, 0.44);
+    chevron(g, a.x, a.y, a.ang, 'rgba(125,211,252,.95)', 3.4);
+    chevron(g, b.x, b.y, b.ang + Math.PI, 'rgba(110,231,183,.9)', 3.4);
+  }
+  function drawPill(g, text, x, y, align, tone, L) {
+    g.font = '600 ' + (10.5 * L.sc).toFixed(1) + 'px ' + FONT_MONO;
+    var tw = g.measureText(text).width, padX = 6 * L.sc, hh = 17 * L.sc, ww = tw + padX * 2;
+    var x0 = align === 'center' ? x - ww / 2 : (align === 'right' ? x - ww : x);
+    x0 = clamp(x0, 4, L.w - ww - 4);
+    var y0 = y - hh / 2;
+    rr(g, x0, y0, ww, hh, hh / 2);
+    g.fillStyle = 'rgba(8,13,21,.94)'; g.fill();
+    g.lineWidth = 1;
+    g.strokeStyle = tone === 'bad' ? 'rgba(248,113,113,.6)' : (tone === 'warn' ? 'rgba(251,191,36,.6)' : 'rgba(56,189,248,.35)');
+    g.stroke();
+    g.fillStyle = tone === 'bad' ? '#fca5a5' : (tone === 'warn' ? '#fcd34d' : '#b9c7da');
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText(text, x0 + padX, y + 0.5);
+  }
+  function linkLabels() {
+    var f = S.fault, l1 = { text: 'LAN :' + ADDR.port, tone: 'idle' }, l2 = { text: 'FRP tunnel :' + ADDR.relayPort, tone: 'idle' };
+    var l3 = { text: 'relay :' + ADDR.port, tone: 'idle' }, l4 = { text: 'P2P UDP :' + ADDR.port, tone: 'idle' };
+    if (f === 'firewall') l1 = { text: '✕ inbound blocked', tone: 'bad' };
+    else if (hairpinActive()) l1 = { text: '↺ hairpin loop', tone: 'warn' };
+    if (f === 'port') { l3 = { text: '✕ :' + ADDR.badPort + ' ≠ :' + ADDR.port, tone: 'bad' }; l4 = { text: '✕ :' + ADDR.badPort + ' ≠ :' + ADDR.port, tone: 'bad' }; }
+    else if (S.nat === 'symmetric') l4 = { text: '✕ symmetric mapping', tone: 'bad' };
+    else if (S.nat === 'double') l4 = { text: '✕ 2nd NAT layer', tone: 'bad' };
+    return { l1: l1, l2: l2, l3: l3, l4: l4 };
+  }
+  function drawLinks(g, L) {
+    var relayOn = S.conn === 'relay', N = L.nodes, lab = linkLabels();
+    var links = [
+      { a: 'host', b: 'router', on: true, lab: lab.l1 },
+      { a: 'router', b: 'relay', on: relayOn, lab: lab.l2 },
+      { a: 'relay', b: 'player', on: relayOn, lab: lab.l3 },
+      { a: 'router', b: 'player', on: !relayOn, lab: lab.l4 }
+    ];
+    var i, l, pts;
+    for (i = 0; i < links.length; i++) { l = links[i]; drawLink(g, pathPoints(l.a, l.b), l.on, L); }
+    if (S.fault === 'firewall') {
+      var sp = polyPos(pathPoints('host', 'router'), 0.2);
+      g.save(); g.translate(sp.x, sp.y);
+      g.beginPath(); g.moveTo(0, -8); g.lineTo(7, -5); g.lineTo(7, 1); g.quadraticCurveTo(7, 7, 0, 9.5); g.quadraticCurveTo(-7, 7, -7, 1); g.lineTo(-7, -5); g.closePath();
+      g.fillStyle = 'rgba(127,29,29,.92)'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = '#f87171'; g.stroke();
+      g.beginPath(); g.moveTo(-2.6, -2.6); g.lineTo(2.6, 2.6); g.moveTo(2.6, -2.6); g.lineTo(-2.6, 2.6);
+      g.strokeStyle = '#fecaca'; g.lineWidth = 1.4; g.lineCap = 'round'; g.stroke();
+      g.restore();
+    }
+    var top = N.host.y, cx;
+    for (i = 0; i < links.length; i++) {
+      l = links[i];
+      if (!l.on) continue;
+      pts = pathPoints(l.a, l.b);
+      if (!L.portrait) {
+        if (Math.abs(pts[0].y - pts[1].y) < 1) {             // horizontal links: label above the cards
+          cx = (pts[0].x + pts[1].x) / 2 + 6;
+          drawPill(g, l.lab.text, cx, top - 15, 'center', l.lab.tone, L);
+        } else if (l.a === 'relay') {                      // relay -> player diagonal
+          var mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+          var dx = pts[1].x - pts[0].x, dy = pts[1].y - pts[0].y, dl = Math.hypot(dx, dy) || 1;
+          drawPill(g, l.lab.text, mx - dy / dl * 24, my + dx / dl * 24, 'center', l.lab.tone, L);
+        } else {                                           // router -> relay vertical
+          drawPill(g, l.lab.text, pts[0].x - 13, (pts[0].y + pts[1].y) / 2, 'right', l.lab.tone, L);
+        }
+      } else {
+        if (l.a === 'router' && l.b === 'player') drawPill(g, l.lab.text, L.bypassX - 11, (N.relay.y + N.relay.h + N.player.y) / 2, 'right', l.lab.tone, L);
+        else drawPill(g, l.lab.text, L.w / 2 + 11, (pts[0].y + pts[1].y) / 2, 'left', l.lab.tone, L);
+      }
+    }
+  }
+
+  function drawGlows(g, L) {
+    var keys = ['host', 'router', 'relay', 'player'];
+    for (var i = 0; i < keys.length; i++) {
+      var n = L.nodes[keys[i]], r = Math.max(n.w, n.h) * 0.95;
+      var gl = g.createRadialGradient(n.cx, n.cy, r * 0.15, n.cx, n.cy, r);
+      gl.addColorStop(0, hexA(n.color, n.t.active ? 0.13 : 0.04));
+      gl.addColorStop(1, hexA(n.color, 0));
+      g.fillStyle = gl; g.fillRect(n.cx - r, n.cy - r, r * 2, r * 2);
+    }
+  }
+
+  function locate(p, e) {
+    var legs = p.legs, i = 0;
+    while (i < legs.length && e >= legs[i].end) i++;
+    if (i >= legs.length) return null;
+    var leg = legs[i], start = i ? legs[i - 1].end : 0;
+    var t = leg.dur > 0 ? (e - start) / leg.dur : 1;
+    if (leg.hold) return { x: leg.x, y: leg.y, ang: Math.atan2(-leg.by, -leg.bx), hold: true, node: leg.node, k: i, slot: 0 };
+    var q = polyPos(leg.pts, t);
+    q.hold = false; q.k = i;
+    return q;
+  }
+  function drawPacket(g, x, y, ang, p, ps) {
+    var col = p.type === 'retrans' ? C.violet : (p.type === 'delayed' ? C.amber : (p.dir === 1 ? C.sky : C.green));
+    g.save(); g.translate(x, y);
+    g.globalAlpha = 0.16; g.fillStyle = col;
+    g.beginPath(); g.arc(0, 0, 7.5 * ps, 0, TAU); g.fill();
+    g.globalAlpha = 1; g.rotate(ang);
+    if (p.type === 'delayed') {
+      var s = 3.6 * ps;
+      g.fillStyle = col; rr(g, -s, -s, s * 2, s * 2, 1.6 * ps); g.fill();
+      g.strokeStyle = 'rgba(251,191,36,.6)'; g.lineWidth = 1;
+      g.beginPath(); g.arc(0, 0, (6.4 + Math.sin(S.now / 110 + p.id) * 1.1) * ps, 0, TAU); g.stroke();
+    } else {
+      var a = 6.4 * ps, b = 4.4 * ps;
+      g.beginPath(); g.moveTo(a, 0); g.lineTo(-a * 0.72, b); g.lineTo(-a * 0.3, 0); g.lineTo(-a * 0.72, -b); g.closePath();
+      g.fillStyle = col; g.fill();
+      if (p.type === 'retrans') { g.strokeStyle = '#f5f3ff'; g.lineWidth = 1.1; g.stroke(); }
+      else if (p.burst) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 0.9; g.stroke(); }
+    }
+    g.restore();
+  }
+  function drawPackets(g, L) {
+    var ps = L.sc < 0.9 ? 0.86 : 1, hold = {}, i, p, q, x, y;
+    for (i = 0; i < S.packets.length; i++) {
+      p = S.packets[i];
+      if (!p.legs || !p.legs.length) { p.vis = null; continue; }
+      var e = S.now - p.born;
+      if (e < 0) { p.vis = null; continue; }
+      q = locate(p, e);
+      p.vis = q;
+      if (q && q.hold && (p.extraHold > 0 || hairpinActive())) q.slot = hold[q.node] = (hold[q.node] || 0) + 1;
+    }
+    S.queue = hold;
+    for (i = 0; i < S.packets.length; i++) {
+      p = S.packets[i]; q = p.vis;
+      if (!q) continue;
+      x = q.x; y = q.y;
+      if (q.hold) { var back = (q.slot - 1) * 8 * ps, lg = p.legs[q.k]; x -= lg.bx * back; y -= lg.by * back; }
+      drawPacket(g, x, y, q.ang, p, ps);
+    }
+  }
+
+  function drawIcon(g, kind, cx, cy, sc, col) {
+    g.save(); g.translate(cx, cy); g.scale(sc, sc);
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1.5; g.lineCap = 'round'; g.lineJoin = 'round';
+    if (kind === 'server') {
+      for (var i = -1; i <= 1; i++) {
+        rr(g, -9, i * 6 - 2.2, 18, 4.4, 1.4); g.stroke();
+        g.beginPath(); g.arc(-5.2, i * 6, 0.8, 0, TAU); g.fill();
+      }
+    } else if (kind === 'router') {
+      rr(g, -9, 1, 18, 7, 2); g.stroke();
+      g.beginPath(); g.moveTo(-5, 1); g.lineTo(-7, -7); g.moveTo(5, 1); g.lineTo(7, -7); g.stroke();
+      g.beginPath(); g.arc(0, 4.5, 1, 0, TAU); g.fill();
+      g.beginPath(); g.arc(0, -3, 3.2, Math.PI * 1.2, Math.PI * 1.8); g.stroke();
+    } else if (kind === 'cloud') {
+      g.beginPath();
+      g.arc(-5, 2, 4.5, Math.PI * 0.5, Math.PI * 1.5);
+      g.arc(0, -2.5, 5.5, Math.PI * 1.05, Math.PI * 1.95);
+      g.arc(5.5, 2, 4.5, Math.PI * 1.5, Math.PI * 0.5);
+      g.closePath(); g.stroke();
+    } else {
+      rr(g, -10, -5, 20, 11, 5); g.stroke();
+      g.beginPath(); g.moveTo(-6, 0.5); g.lineTo(-2, 0.5); g.moveTo(-4, -1.5); g.lineTo(-4, 2.5); g.stroke();
+      g.beginPath(); g.arc(4, -0.8, 1.1, 0, TAU); g.arc(6.6, 1.6, 1.1, 0, TAU); g.fill();
+    }
+    g.restore();
+  }
+  function drawTag(g, x, y, text, col, sc, align) {
+    g.font = '700 ' + (9.5 * sc).toFixed(1) + 'px ' + FONT_SANS;
+    var tw = g.measureText(text).width, ww = tw + 12 * sc, hh = 15 * sc;
+    var x0 = align === 'left' ? x : x - ww, y0 = y - hh * 0.55;
+    rr(g, x0, y0, ww, hh, hh / 2);
+    g.fillStyle = '#0a0f18'; g.fill();
+    g.lineWidth = 1; g.strokeStyle = hexA(col, 0.85); g.stroke();
+    g.fillStyle = col; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText(text, x0 + 6 * sc, y0 + hh / 2 + 0.5);
+  }
+  function drawNodes(g, L) {
+    var keys = ['relay', 'host', 'router', 'player'], sc = L.sc;
+    for (var i = 0; i < keys.length; i++) {
+      var n = L.nodes[keys[i]], t = n.t;
+      g.save();
+      g.globalAlpha = t.active ? 1 : 0.45;
+      rr(g, n.x, n.y, n.w, n.h, 10 * sc);
+      var bg = g.createLinearGradient(0, n.y, 0, n.y + n.h);
+      bg.addColorStop(0, '#172236'); bg.addColorStop(1, '#0f1826');
+      g.fillStyle = bg; g.fill();
+      g.lineWidth = 1.25; g.strokeStyle = hexA(n.color, 0.75); g.stroke();
+      drawIcon(g, n.icon, n.x + 14 + 15 * sc, n.cy, sc, n.color);
+      var tx = n.x + 14 + 30 * sc + 9;
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      g.font = '600 ' + (13 * sc).toFixed(1) + 'px ' + FONT_SANS; g.fillStyle = C.text;
+      g.fillText(t.title, tx, n.y + 20 * sc);
+      g.font = (11.5 * sc).toFixed(1) + 'px ' + FONT_MONO; g.fillStyle = '#c3d0e2';
+      g.fillText(t.addr, tx, n.y + 35 * sc);
+      g.font = (10.5 * sc).toFixed(1) + 'px ' + FONT_MONO; g.fillStyle = t.subColor;
+      g.fillText(t.sub, tx, n.y + 49 * sc);
+      g.restore();
+      if (t.tag) drawTag(g, n.x + n.w - 8, n.y - 1, t.tag, t.tagColor, sc, 'right');
+      var q = S.queue && S.queue[n.k];
+      if (q) drawTag(g, n.x + 8, n.y - 1, 'QUEUE ' + q, C.amber, sc, 'left');
+    }
+  }
+
+  function drawFx(g, L) {
+    for (var i = S.fx.length - 1; i >= 0; i--) {
+      var f = S.fx[i], age = S.now - f.t0;
+      if (age >= f.life) { S.fx.splice(i, 1); continue; }
+      var t = age / f.life, a = 1 - t, k;
+      if (f.type === 'drop') {
+        var r = (4 + 9 * easeOut(t)) * L.sc;
+        g.lineCap = 'round';
+        g.strokeStyle = 'rgba(248,113,113,' + a.toFixed(3) + ')'; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(f.x - r, f.y - r); g.lineTo(f.x + r, f.y + r); g.moveTo(f.x + r, f.y - r); g.lineTo(f.x - r, f.y + r); g.stroke();
+        g.lineWidth = 1.2; g.strokeStyle = 'rgba(248,113,113,' + (a * 0.6).toFixed(3) + ')';
+        g.beginPath(); g.arc(f.x, f.y, (5 + 14 * easeOut(t)) * L.sc, 0, TAU); g.stroke();
+        g.fillStyle = 'rgba(252,165,165,' + a.toFixed(3) + ')';
+        for (k = 0; k < 6; k++) {
+          var an = f.seed + k * TAU / 6, d = (6 + 16 * easeOut(t)) * L.sc;
+          g.fillRect(f.x + Math.cos(an) * d - 1, f.y + Math.sin(an) * d - 1, 2, 2);
+        }
+      } else {
+        g.strokeStyle = 'rgba(' + f.rgb + ',' + a.toFixed(3) + ')'; g.lineWidth = 1.6;
+        g.beginPath(); g.arc(f.x, f.y, (6 + 22 * easeOut(t)) * L.sc, 0, TAU); g.stroke();
+      }
+    }
+  }
+
+  function drawOverlay(g, L) {
+    g.font = '600 ' + (10 * L.sc).toFixed(1) + 'px ' + FONT_SANS;
+    g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(154,171,196,.78)';
+    g.textAlign = 'left'; g.fillText('LAN · 192.168.1.0/24', 10, 13);
+    g.textAlign = 'right'; g.fillText('WAN · INTERNET', L.w - 10, 13);
+    if (S.paused) {
+      g.font = '700 10px ' + FONT_SANS;
+      var tw = g.measureText('PAUSED').width + 18, x0 = L.w / 2 - tw / 2;
+      rr(g, x0, 4, tw, 18, 9);
+      g.fillStyle = 'rgba(251,191,36,.14)'; g.fill();
+      g.lineWidth = 1; g.strokeStyle = 'rgba(251,191,36,.65)'; g.stroke();
+      g.fillStyle = '#fcd34d'; g.textAlign = 'center'; g.fillText('PAUSED', L.w / 2, 13.5);
+    }
+  }
+
+  function drawTopo() {
+    var cv = $('topo'), g = cv.getContext('2d');
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    var w = cv.clientWidth, h = cv.clientHeight;
+    if (w < 40 || h < 40) return;
+    var pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+    if (!S.layout || S.layout.w !== w || S.layout.h !== h) relayout();
+    if (!S.layout) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    var L = S.layout;
+    drawGlows(g, L);
+    drawLinks(g, L);
+    drawPackets(g, L);
+    drawNodes(g, L);
+    drawFx(g, L);
+    drawOverlay(g, L);
+  }
+
+  /* ================= sparkline ================= */
+  function drawChart() {
+    var cv = $('chart'), g = cv.getContext('2d');
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    var w = cv.clientWidth, h = cv.clientHeight;
+    if (w < 40 || h < 40) return;
+    var bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+    if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+    S.chartW = w; S.chartH = h;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    var small = w < 420;
+    var padL = small ? 31 : 37, padR = 10, padT = 9, padB = 17;
+    var pw = w - padL - padR, ph = h - padT - padB;
+    var yMin = 5, yMax = 2000, lg = Math.log(yMax / yMin);
+    var d = S.chart, n = d.length;
+    function Y(v) { return padT + ph * (1 - Math.log(clamp(v, yMin, yMax) / yMin) / lg); }
+    function X(i) { return padL + pw - pw * (n - 1 - i) / (CHART_N - 1); }   // newest sample sits on the right edge
+    var i, x, y, k;
+    g.lineWidth = 1;
+    g.font = (small ? 9 : 10) + 'px ' + FONT_MONO;
+    g.textBaseline = 'middle'; g.textAlign = 'right';
+    var ticks = [10, 100, 1000], minor = small ? [] : [50, 500];
+    for (i = 0; i < minor.length; i++) {
+      y = Math.round(Y(minor[i])) + 0.5;
+      g.strokeStyle = 'rgba(148,163,184,.07)';
+      g.beginPath(); g.moveTo(padL, y); g.lineTo(w - padR, y); g.stroke();
+    }
+    for (i = 0; i < ticks.length; i++) {
+      y = Math.round(Y(ticks[i])) + 0.5;
+      g.strokeStyle = 'rgba(148,163,184,.15)';
+      g.beginPath(); g.moveTo(padL, y); g.lineTo(w - padR, y); g.stroke();
+      g.fillStyle = C.dim; g.fillText(String(ticks[i]), padL - 5, y);
+    }
+    g.strokeStyle = 'rgba(148,163,184,.3)';
+    g.beginPath(); g.moveTo(padL, padT + ph + 0.5); g.lineTo(w - padR, padT + ph + 0.5); g.stroke();
+    g.textBaseline = 'alphabetic'; g.textAlign = 'center';
+    for (i = 0; i <= 4; i++) {
+      x = Math.round(padL + pw * i / 4) + 0.5;
+      if (i > 0) { g.strokeStyle = 'rgba(148,163,184,.08)'; g.beginPath(); g.moveTo(x, padT); g.lineTo(x, padT + ph); g.stroke(); }
+      g.fillStyle = C.dim;
+      g.fillText(i === 4 ? 'now' : '-' + (60 - i * 15) + 's', clamp(x, padL + 12, w - padR - 8), h - 4);
+    }
+    g.textAlign = 'left'; g.fillStyle = C.dim; g.fillText('ms', 4, padT + ph);
+
+    // RTO threshold
+    y = Math.round(Y(S.rto)) + 0.5;
+    g.setLineDash([4, 4]); g.strokeStyle = 'rgba(251,191,36,.6)';
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(w - padR, y); g.stroke();
+    g.setLineDash([]);
+    g.font = (small ? 9 : 10) + 'px ' + FONT_MONO; g.textAlign = 'right'; g.textBaseline = 'top';
+    g.fillStyle = '#fcd34d'; g.fillText('RTO ' + Math.round(S.rto) + ' ms', w - padR - 2, padT + 1);
+
+    var pts = [];
+    var grad = g.createLinearGradient(0, padT, 0, padT + ph);
+    grad.addColorStop(0, 'rgba(56,189,248,.30)'); grad.addColorStop(1, 'rgba(56,189,248,0)');
+    function flush() {
+      if (pts.length > 1) {
+        g.beginPath(); g.moveTo(pts[0].x, padT + ph);
+        for (k = 0; k < pts.length; k++) g.lineTo(pts[k].x, pts[k].y);
+        g.lineTo(pts[pts.length - 1].x, padT + ph); g.closePath();
+        g.fillStyle = grad; g.fill();
+        g.lineWidth = 1.6; g.lineJoin = 'round'; g.lineCap = 'round';
+        for (k = 1; k < pts.length; k++) {
+          g.strokeStyle = pts[k].to ? '#f87171' : '#38bdf8';
+          g.beginPath(); g.moveTo(pts[k - 1].x, pts[k - 1].y); g.lineTo(pts[k].x, pts[k].y); g.stroke();
+        }
+      }
+      pts = [];
+    }
+    g.save();
+    g.beginPath(); g.rect(padL - 1, 0, w - padL + 1, h); g.clip();
+    for (i = 0; i < n; i++) {
+      if (d[i].v === null) { flush(); continue; }
+      pts.push({ x: X(i), y: Y(d[i].v), to: d[i].to });
+    }
+    flush();
+    var last = null;
+    for (i = 0; i < n; i++) {
+      if (d[i].v === null) continue;
+      last = { x: X(i), y: Y(d[i].v), to: d[i].to };
+      if (d[i].to) { g.fillStyle = '#f87171'; g.beginPath(); g.arc(last.x, last.y, 1.9, 0, TAU); g.fill(); }
+    }
+    if (last) {
+      g.fillStyle = 'rgba(8,13,21,.9)'; g.beginPath(); g.arc(last.x, last.y, 4.2, 0, TAU); g.fill();
+      g.fillStyle = last.to ? '#f87171' : '#38bdf8'; g.beginPath(); g.arc(last.x, last.y, 2.6, 0, TAU); g.fill();
+    }
+    g.restore();
+  }
+
+  /* ================= frame loop ================= */
+  function frame(ts) {
+    if (!S.lastTs) S.lastTs = ts;
+    var dt = clamp(ts - S.lastTs, 0, 120);
+    S.lastTs = ts;
+    S.fpsAcc += dt; S.fpsN++;
+    if (!S.layout) relayout();
+    if (!S.paused && S.layout) step(dt);
+    drawTopo();
+    var cc = $('chart');
+    if (S.chartDirty || cc.clientWidth !== S.chartW || cc.clientHeight !== S.chartH) { drawChart(); S.chartDirty = false; }
+    if (S.fpsAcc >= 500) {
+      S.fps = Math.round(1000 * S.fpsN / S.fpsAcc); S.fpsAcc = 0; S.fpsN = 0;
+      renderFoot();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ================= controls wiring ================= */
+  function setPressed(group, v) {
+    var bs = group.querySelectorAll('button[data-v]');
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', bs[i].getAttribute('data-v') === v ? 'true' : 'false');
+  }
+  function bindSlider(id, out, key, fmt, label) {
+    var el = $(id), o = $(out), lastHint = 0;
+    function sync() {
+      var v = +el.value;
+      S[key] = v;
+      o.textContent = fmt(v);
+      el.style.setProperty('--pct', ((v - el.min) / (el.max - el.min) * 100).toFixed(1) + '%');
+    }
+    function hintsThrottled() {       // slider thresholds (loss / jitter / latency) feed the Diagnostics panel
+      var t = (window.performance && performance.now) ? performance.now() : Date.now();
+      if (t - lastHint < 140) return;
+      lastHint = t; renderHints();
+    }
+    el.addEventListener('input', function () { sync(); recomputeRto(); hintsThrottled(); });
+    el.addEventListener('change', function () { sync(); recomputeRto(); renderHints(); logEv('sl-' + key, 'info', label + ' → ' + fmt(+el.value)); });
+    sync();
+  }
+  function flashPending() {       // make injected faults bite immediately
+    S.pending.forEach(function (pe) { pe.deadline = Math.min(pe.deadline, S.now + 140); });
+  }
+
+  function init() {
+    logBox = $('log');
+    logBox.addEventListener('scroll', function () {
+      logAuto = (logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight) < 26;
+    });
+    $('btnClear').addEventListener('click', function () { logBox.innerHTML = ''; S.lastLog = {}; logAuto = true; });
+
+    $('segNat').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-v]');
+      if (!b) return;
+      var v = b.getAttribute('data-v');
+      if (v === S.nat) return;
+      S.nat = v; setPressed(this, v);
+      logEv('nat', 'info', 'NAT mode → ' + NAT_NAME[v] + ' (' + NAT_NOTE[v] + ')');
+      refresh();
+    });
+    $('segConn').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-v]');
+      if (!b) return;
+      var v = b.getAttribute('data-v');
+      if (v === S.conn) return;
+      S.conn = v; setPressed(this, v);
+      logEv('conn', 'info', v === 'relay'
+        ? 'Connection mode → FRP Relay Tunnel via ' + ADDR.relay + ':' + ADDR.relayPort + ' (visitor :' + ADDR.port + ')'
+        : 'Connection mode → Direct P2P to ' + ADDR.wan + ':' + ADDR.port);
+      refresh();
+    });
+    $('faults').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-v]');
+      if (!b) return;
+      var v = b.getAttribute('data-v');
+      if (v === S.fault) return;
+      var was = S.fault;
+      S.fault = v; setPressed(this, v);
+      if (v === 'normal') logEv('fault', 'good', 'Fault cleared → normal operation (' + CONN_NAME[S.conn] + ')');
+      else {
+        logEv('fault', 'bad', 'FAULT INJECTED → ' + FAULT_NAME[v]);
+        flashPending();
+      }
+      if (was !== 'normal' && v !== 'normal') logEv('fault2', 'info', 'Previous fault replaced: ' + FAULT_NAME[was]);
+      refresh();
+    });
+    bindSlider('sLat', 'oLat', 'latency', function (v) { return v + ' ms'; }, 'Base latency');
+    bindSlider('sLoss', 'oLoss', 'loss', function (v) { return v + ' %'; }, 'Packet loss');
+    bindSlider('sJit', 'oJit', 'jitter', function (v) { return v + ' ms'; }, 'Jitter');
+
+    $('btnPause').addEventListener('click', function () {
+      S.paused = !S.paused;
+      this.setAttribute('aria-pressed', S.paused ? 'true' : 'false');
+      this.classList.toggle('is-paused', S.paused);
+      setText($('btnPauseLabel'), S.paused ? 'Resume' : 'Pause');
+      setText($('simState'), S.paused ? 'PAUSED' : 'RUNNING');
+      $('simState').setAttribute('data-on', S.paused ? '0' : '1');
+      logEv('pause', 'info', S.paused ? 'Simulation paused' : 'Simulation resumed');
+      applyStatus();
+    });
+    $('btnBurst').addEventListener('click', function () {
+      S.burstLeft += 10; S.burstAcc = 0;
+      if (S.paused) logEv('burst', 'info', 'BURST: 10 packets queued at ' + ADDR.host + ' (resume to release)');
+      else logEv('burst', 'info', 'BURST: 10 packets injected from ' + ADDR.host + ':' + ADDR.port);
+    });
+
+    recomputeRto();
+    relayout();
+    for (var i = 0; i < 24; i++) step(50);      // pre-warm so the stage is alive on first paint
+    logEv('boot', 'good', 'NetPulse Lab ready — ' + ADDR.host + ':' + ADDR.port + ' → ' + ADDR.wan + ' → ' + ADDR.player + ' (Direct P2P)');
+    logEv('boot2', 'info', 'Synthetic addresses only (RFC 5737 / example.net). No network I/O — 100% offline.');
+    renderHints();
+    applyStatus();
+    renderFoot();
+    updateMetrics();
+    updateChartHead();
+    requestAnimationFrame(frame);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
+</body>
+</html>

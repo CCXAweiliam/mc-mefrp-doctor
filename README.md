@@ -1,4 +1,9 @@
-# mc-mefrp-doctor｜Minecraft Java 联机报错 `getsockopt` 一键体检工具
+# mc-mefrp-doctor｜Minecraft Java 联机报错 `getsockopt` 一键体检工具 + 在线仿真实验室
+
+> **在线直接试玩（无需下载，打开即用）**
+> - **交互实验室总入口**：<https://ccxaweiliam.github.io/mc-mefrp-doctor/>
+> - **NetPulse Lab（NAT 穿透 & `getsockopt` 数据包模拟器）**：<https://ccxaweiliam.github.io/mc-mefrp-doctor/netpulse.html>
+> - **TickScope Lab（MC 20 TPS / 50ms 卡顿预算示波器）**：<https://ccxaweiliam.github.io/mc-mefrp-doctor/tickscope.html>
 
 自己和朋友用 **ME Frp V5（幻缘映射）** 联机玩《我的世界》Java 版时，经常遇到两个令人头疼的报错：
 

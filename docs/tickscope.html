@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TickScope Lab — 20 TPS / 50 ms Tick-Budget Profiler</title>
+<style>
+:root{
+  --bg:#0B0F17;
+  --panel:#131B29;
+  --sunk:#0E1521;
+  --line:#223047;
+  --line-soft:#1A2536;
+  --text:#E8EEF9;
+  --muted:#93A4BE;
+  --dim:#7E90AC;
+  --accent:#4CC9F0;
+  --c-chunk:#38BDF8;
+  --c-entity:#A78BFA;
+  --c-redstone:#FB923C;
+  --c-net:#2DD4BF;
+  --c-gc:#F472B6;
+  --ok:#34D399;
+  --warn:#FBBF24;
+  --bad:#F87171;
+  --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, "Roboto Mono", "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+html { background: var(--bg); overflow-x: hidden; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.45;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+.app { max-width: 1440px; margin: 0 auto; padding: 14px 16px 28px; }
+
+/* ---------- top bar ---------- */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; margin-bottom: 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 260px; }
+.brand-mark {
+  width: 34px; height: 34px; flex: none; border-radius: 8px;
+  background: linear-gradient(135deg, #0EA5E9, #6366F1);
+  display: grid; place-items: center;
+}
+.brand-text { min-width: 0; }
+.brand-text h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: .2px; }
+.brand-text p { margin: 1px 0 0; font-size: 12px; color: var(--muted); }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  font-family: var(--mono); font-size: 11px; line-height: 1.2;
+  padding: 5px 9px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--sunk); color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.chip.live { color: var(--ok); border-color: rgba(52,211,153,.38); }
+.chip.paused { color: var(--warn); border-color: rgba(251,191,36,.45); }
+
+/* ---------- layout ---------- */
+.grid {
+  display: grid; gap: 14px; align-items: start;
+  grid-template-columns: minmax(0, 372px) minmax(0, 1fr);
+}
+.col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 14px; min-width: 0;
+}
+.panel-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-bottom: 10px;
+}
+.panel-title {
+  margin: 0; font-size: 11.5px; font-weight: 650;
+  text-transform: uppercase; letter-spacing: .1em; color: var(--muted);
+}
+.panel-note { font-family: var(--mono); font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+
+/* ---------- controls ---------- */
+.group + .group { margin-top: 14px; }
+.group-label {
+  font-size: 11px; font-weight: 650; text-transform: uppercase;
+  letter-spacing: .09em; color: var(--dim); margin-bottom: 8px;
+}
+.pills { display: grid; gap: 8px; }
+.pills.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pills.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pill {
+  appearance: none; -webkit-appearance: none;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 40px; padding: 8px 6px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--sunk); color: var(--text);
+  font-family: var(--sans); font-size: 12.5px; line-height: 1.25;
+  text-align: center; white-space: normal; overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease, transform .06s ease;
+}
+.pill:hover { background: #17233A; border-color: #33486A; }
+.pill:active { transform: translateY(1px); }
+.pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pill[aria-pressed="true"] {
+  background: rgba(76,201,240,.14); border-color: rgba(76,201,240,.7); color: #E2F7FF;
+  box-shadow: inset 0 0 0 1px rgba(76,201,240,.22);
+}
+.pill.fault[aria-pressed="true"] {
+  background: rgba(251,146,60,.15); border-color: rgba(251,146,60,.72); color: #FFEBD9;
+  box-shadow: inset 0 0 0 1px rgba(251,146,60,.22);
+}
+.pill.action { background: #16233A; border-color: #2C3F5E; }
+.pill.action:hover { background: #1B2B47; }
+
+.slider-row {
+  padding: 8px 10px 6px; border: 1px solid var(--line-soft);
+  border-radius: 8px; background: var(--sunk);
+}
+.slider-row + .slider-row { margin-top: 8px; }
+.slider-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.slider-head label { font-size: 13px; color: var(--text); }
+.slider-head output {
+  font-family: var(--mono); font-variant-numeric: tabular-nums;
+  font-size: 14px; font-weight: 650; color: var(--accent);
+}
+input[type=range] {
+  -webkit-appearance: none; appearance: none;
+  display: block; width: 100%; height: 20px; margin: 0;
+  background: transparent; cursor: pointer;
+}
+input[type=range]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 999px; border: 1px solid #2B3B55;
+  background: linear-gradient(90deg, var(--accent) var(--pct, 40%), #24324A var(--pct, 40%));
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+  background: #EAF8FF; border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0,0,0,.55);
+}
+input[type=range]::-moz-range-track { height: 6px; border-radius: 999px; background: #24324A; border: 1px solid #2B3B55; }
+input[type=range]::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--accent); }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #EAF8FF; border: 2px solid var(--accent); }
+input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+.slider-scale {
+  display: flex; justify-content: space-between;
+  font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: 1px;
+}
+
+/* ---------- hints ---------- */
+.split { margin-bottom: 10px; }
+.split-bar {
+  display: flex; height: 10px; border-radius: 999px;
+  overflow: hidden; background: #1B2638; border: 1px solid var(--line-soft);
+}
+.split-bar span { display: block; height: 100%; width: 0; }
+.split-cap {
+  margin-top: 6px; font-family: var(--mono); font-size: 11px;
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.hints { display: flex; flex-direction: column; gap: 8px; }
+.hint {
+  padding: 9px 10px; border: 1px solid var(--line-soft); border-left-width: 3px;
+  border-radius: 8px; background: var(--sunk);
+}
+.hint-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hint-tag {
+  font-family: var(--mono); font-size: 10px; letter-spacing: .06em;
+  padding: 2px 6px; border-radius: 4px; white-space: nowrap;
+}
+.hint-title { font-size: 13px; font-weight: 600; }
+.hint-body { margin-top: 3px; font-size: 12px; color: var(--muted); }
+.hint[data-sev="crit"] { border-left-color: var(--bad); }
+.hint[data-sev="crit"] .hint-tag { color: var(--bad); background: rgba(248,113,113,.13); }
+.hint[data-sev="warn"] { border-left-color: var(--warn); }
+.hint[data-sev="warn"] .hint-tag { color: var(--warn); background: rgba(251,191,36,.13); }
+.hint[data-sev="info"] { border-left-color: var(--accent); }
+.hint[data-sev="info"] .hint-tag { color: var(--accent); background: rgba(76,201,240,.13); }
+.hint[data-sev="ok"] { border-left-color: var(--ok); }
+.hint[data-sev="ok"] .hint-tag { color: var(--ok); background: rgba(52,211,153,.13); }
+
+/* ---------- HUD ---------- */
+.hud-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tile {
+  padding: 10px 12px; border: 1px solid var(--line-soft);
+  border-radius: 8px; background: var(--sunk); min-width: 0;
+}
+.tile-label { font-size: 11px; font-weight: 600; letter-spacing: .05em; color: var(--muted); }
+.tile-value {
+  display: flex; align-items: baseline; gap: 5px; margin-top: 4px;
+  font-family: var(--mono); font-variant-numeric: tabular-nums;
+  font-size: 25px; font-weight: 650; line-height: 1.15;
+}
+.tile-value .unit { font-size: 12px; font-weight: 500; color: var(--muted); }
+.tile-sub { margin-top: 6px; font-size: 11px; color: var(--dim); }
+.meter { position: relative; height: 6px; margin-top: 8px; border-radius: 999px; background: #1B2638; }
+.meter-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+  border-radius: 999px; background: var(--ok);
+  transition: width .12s linear, background-color .2s ease;
+}
+.meter-limit { position: absolute; top: 0; bottom: 0; left: 66.666%; width: 2px; background: #E8EEF9; opacity: .75; }
+.badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin-top: 6px; padding: 7px 13px; max-width: 100%;
+  border: 1px solid; border-radius: 999px;
+  font-family: var(--mono); font-size: 15px; font-weight: 700; letter-spacing: .07em;
+}
+.badge-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: currentColor; }
+.badge[data-status="SMOOTH"] { color: var(--ok); background: rgba(52,211,153,.12); border-color: rgba(52,211,153,.5); }
+.badge[data-status="LAGGING"] { color: var(--warn); background: rgba(251,191,36,.13); border-color: rgba(251,191,36,.58); }
+.badge[data-status="OVERLOADED"] { color: var(--bad); background: rgba(248,113,113,.15); border-color: rgba(248,113,113,.65); }
+.badge[data-status="OVERLOADED"] .badge-dot { animation: blink .9s ease-in-out infinite; }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+
+/* ---------- canvases ---------- */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; }
+.legend-item {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px; color: var(--muted); white-space: nowrap;
+}
+.swatch { width: 10px; height: 10px; flex: none; border-radius: 3px; }
+.swatch.line { width: 14px; height: 2px; border-radius: 1px; background: var(--warn); }
+.swatch.ramp { width: 34px; background: linear-gradient(90deg, #101826, #0E3A5C, #0EA5E9, #F59E0B, #EF4444); }
+.swatch.unloaded { background: #0D131D; border: 1px solid #223047; }
+.swatch.pulse { width: 4px; height: 12px; border-radius: 1px; background: var(--c-chunk); }
+.canvas-wrap {
+  border: 1px solid var(--line-soft); border-radius: 8px;
+  background: #0A0E15; overflow: hidden;
+}
+canvas { display: block; width: 100%; }
+#waveCv { height: 210px; }
+#heatCv { height: 220px; }
+.caption { margin-top: 6px; font-size: 11px; color: var(--dim); }
+
+/* ---------- log ---------- */
+.log-list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 4px;
+  max-height: 170px; overflow-y: auto;
+}
+.log-item {
+  display: grid; grid-template-columns: 58px 64px minmax(0, 1fr);
+  gap: 8px; align-items: baseline;
+  padding: 5px 8px; border: 1px solid var(--line-soft);
+  border-radius: 6px; background: var(--sunk);
+  font-size: 12px;
+}
+.log-time { font-family: var(--mono); font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.log-tag { font-family: var(--mono); font-size: 10px; letter-spacing: .05em; color: var(--accent); }
+.log-msg { color: var(--text); overflow-wrap: anywhere; }
+.t-preset .log-tag { color: var(--c-entity); }
+.t-fault .log-tag { color: var(--c-redstone); }
+.t-spike .log-tag { color: var(--warn); }
+.t-gc .log-tag { color: var(--c-gc); }
+.t-overrun .log-tag { color: var(--bad); }
+.t-recover .log-tag { color: var(--ok); }
+.t-load .log-tag { color: var(--c-chunk); }
+
+/* ---------- responsive ---------- */
+@media (max-width: 1000px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .col { display: contents; }
+  #controlsPanel { order: 1; }
+  #hudPanel { order: 2; }
+  #wavePanel { order: 3; }
+  #heatPanel { order: 4; }
+  #hintsPanel { order: 5; }
+  #logPanel { order: 6; }
+}
+@media (max-width: 720px) {
+  .app { padding: 10px 12px 24px; }
+  .hud-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile-value { font-size: 22px; }
+  #waveCv { height: 190px; }
+  #heatCv { height: 200px; }
+  .brand-text h1 { font-size: 16px; }
+}
+@media (max-width: 420px) {
+  .log-item { grid-template-columns: 52px 58px minmax(0, 1fr); gap: 6px; }
+  .badge { font-size: 14px; padding: 7px 11px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#0B0F17" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 4 4-9 4 7"/></svg>
+      </div>
+      <div class="brand-text">
+        <h1>TickScope Lab</h1>
+        <p>Real-time 20 TPS / 50 ms tick-budget profiler &amp; lag simulator — synthetic data only</p>
+      </div>
+    </div>
+    <div class="chips">
+      <span class="chip live" id="chipSim">SIM RUNNING</span>
+      <span class="chip" id="chipTick">tick 000000</span>
+      <span class="chip">SYNTHETIC · NO REAL SERVER</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <div class="col col-left">
+      <section class="panel" id="controlsPanel" aria-label="Control panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Control Panel</h2>
+          <span class="panel-note" id="presetNote">profile: VANILLA</span>
+        </div>
+
+        <div class="group">
+          <div class="group-label">Server Preset</div>
+          <div class="pills c3" role="group" aria-label="Server Preset">
+            <button type="button" class="pill" data-preset="Vanilla 1.21" aria-pressed="true">Vanilla 1.21</button>
+            <button type="button" class="pill" data-preset="Paper Optimized" aria-pressed="false">Paper Optimized</button>
+            <button type="button" class="pill" data-preset="Heavy Modpack" aria-pressed="false">Heavy Modpack</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-label">Load Sliders</div>
+          <div class="slider-row">
+            <div class="slider-head"><label for="players">Online Players</label><output id="playersOut" for="players">24</output></div>
+            <input type="range" id="players" min="1" max="60" step="1" value="24" aria-label="Online Players">
+            <div class="slider-scale"><span>1</span><span>60</span></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><label for="viewDistance">View Distance</label><output id="viewOut" for="viewDistance">10</output></div>
+            <input type="range" id="viewDistance" min="4" max="24" step="1" value="10" aria-label="View Distance">
+            <div class="slider-scale"><span>4</span><span>24</span></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><label for="mobDensity">Mob Density (%)</label><output id="mobOut" for="mobDensity">100</output></div>
+            <input type="range" id="mobDensity" min="20" max="200" step="1" value="100" aria-label="Mob Density (%)">
+            <div class="slider-scale"><span>20</span><span>200</span></div>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-label">Fault Injection</div>
+          <div class="pills c2" role="group" aria-label="Fault Injection">
+            <button type="button" class="pill fault" data-fault="Normal Load" aria-pressed="true">Normal Load</button>
+            <button type="button" class="pill fault" data-fault="Chunk Storm" aria-pressed="false">Chunk Storm</button>
+            <button type="button" class="pill fault" data-fault="Redstone Lag Machine" aria-pressed="false">Redstone Lag Machine</button>
+            <button type="button" class="pill fault" data-fault="GC Pause Spike" aria-pressed="false">GC Pause Spike</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-label">Actions</div>
+          <div class="pills c2">
+            <button type="button" class="pill action" id="pauseBtn" aria-pressed="false">Pause / Resume</button>
+            <button type="button" class="pill action" id="burstBtn">Trigger Lag Burst</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="hintsPanel" aria-label="Optimization hints">
+        <div class="panel-head">
+          <h2 class="panel-title">Optimization Hints</h2>
+          <span class="panel-note" id="hintCount">1 hint</span>
+        </div>
+        <div class="split">
+          <div class="split-bar" id="splitBar" aria-hidden="true">
+            <span style="background:#38BDF8"></span><span style="background:#A78BFA"></span><span style="background:#FB923C"></span><span style="background:#2DD4BF"></span><span style="background:#F472B6"></span>
+          </div>
+          <div class="split-cap" id="splitCap">Dominant cost: —</div>
+        </div>
+        <div class="hints" id="hints"></div>
+      </section>
+    </div>
+
+    <div class="col col-right">
+      <section class="panel" id="hudPanel" aria-label="Live telemetry">
+        <div class="panel-head">
+          <h2 class="panel-title">Live Telemetry</h2>
+          <span class="panel-note">target 20.0 TPS · 50 ms budget</span>
+        </div>
+        <div class="hud-grid">
+          <div class="tile">
+            <div class="tile-label">TPS</div>
+            <div class="tile-value"><span id="tpsVal">20.0</span><span class="unit">/ 20</span></div>
+            <div class="meter"><div class="meter-fill" id="tpsFill"></div></div>
+            <div class="tile-sub">ticks per second</div>
+          </div>
+          <div class="tile">
+            <div class="tile-label">MSPT</div>
+            <div class="tile-value"><span id="msptVal">0.0</span><span class="unit">ms</span></div>
+            <div class="meter"><div class="meter-fill" id="msptFill"></div><span class="meter-limit"></span></div>
+            <div class="tile-sub">ms per tick · limit 50 ms</div>
+          </div>
+          <div class="tile">
+            <div class="tile-label">Tick Budget Used (%)</div>
+            <div class="tile-value"><span id="budgetVal">0.0</span><span class="unit">%</span></div>
+            <div class="meter"><div class="meter-fill" id="budgetFill"></div><span class="meter-limit"></span></div>
+            <div class="tile-sub">of the 50 ms budget</div>
+          </div>
+          <div class="tile">
+            <div class="tile-label">Status</div>
+            <div class="badge" id="statusBadge" data-status="SMOOTH"><span class="badge-dot"></span><span id="statusText">SMOOTH</span></div>
+            <div class="tile-sub" id="statusSub">inside the 50 ms tick budget</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="wavePanel" aria-label="Tick budget waveform">
+        <div class="panel-head">
+          <h2 class="panel-title">Tick Budget Waveform</h2>
+          <span class="panel-note">stacked ms per tick · rolling 4.8 s</span>
+        </div>
+        <div class="legend">
+          <span class="legend-item"><span class="swatch" style="background:#38BDF8"></span>Chunk Gen/IO</span>
+          <span class="legend-item"><span class="swatch" style="background:#A78BFA"></span>Entity AI</span>
+          <span class="legend-item"><span class="swatch" style="background:#FB923C"></span>Redstone</span>
+          <span class="legend-item"><span class="swatch" style="background:#2DD4BF"></span>Network Flush</span>
+          <span class="legend-item"><span class="swatch" style="background:#F472B6"></span>GC Pause</span>
+          <span class="legend-item"><span class="swatch line"></span>50ms (20 TPS) budget</span>
+        </div>
+        <div class="canvas-wrap"><canvas id="waveCv" role="img" aria-label="Stacked per-tick time breakdown against the 50 ms budget line"></canvas></div>
+      </section>
+
+      <section class="panel" id="heatPanel" aria-label="Chunk and region activity">
+        <div class="panel-head">
+          <h2 class="panel-title">Chunk / Region Activity</h2>
+          <span class="panel-note">80 × 36 chunks · 2 chunks per cell</span>
+        </div>
+        <div class="legend">
+          <span class="legend-item"><span class="swatch ramp"></span>load: cold → hot</span>
+          <span class="legend-item"><span class="swatch unloaded"></span>unloaded</span>
+          <span class="legend-item"><span class="swatch pulse"></span>tick pulse (ms per tick)</span>
+        </div>
+        <div class="canvas-wrap"><canvas id="heatCv" role="img" aria-label="Chunk load heatmap with a tick pulse strip"></canvas></div>
+        <div class="caption">White dot = player. Loaded radius follows render distance; hotspots react to injected faults.</div>
+      </section>
+
+      <section class="panel" id="logPanel" aria-label="Event log">
+        <div class="panel-head">
+          <h2 class="panel-title">Event Log</h2>
+          <span class="panel-note" id="logCount">0 events</span>
+        </div>
+        <ol class="log-list" id="logList"></ol>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------------------------------------------------------------
+   * constants
+   * --------------------------------------------------------------- */
+  var TICK_MS = 50;          /* 20 TPS */
+  var BUDGET_MS = 50;        /* tick budget */
+  var WINDOW = 96;           /* ticks kept in the rolling window */
+  var COLS = 40;             /* heatmap cells, x */
+  var ROWS = 18;             /* heatmap cells, y */
+  var CELL = 2;              /* chunks per cell */
+  var WORLD_W = COLS * CELL;
+  var WORLD_H = ROWS * CELL;
+  var N = COLS * ROWS;
+  var RED = { c0: 20, c1: 24, r0: 6, r1: 10 };
+  var MONO = 'ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, "Roboto Mono", monospace';
+
+  var PRESETS = {
+    'Vanilla 1.21':    { code: 'VANILLA', chunk: 1.35, entity: 1.32, redstone: 1.30, net: 1.28 },
+    'Paper Optimized': { code: 'PAPER',   chunk: 1.00, entity: 1.00, redstone: 1.00, net: 1.00 },
+    'Heavy Modpack':   { code: 'MODPACK', chunk: 2.10, entity: 1.90, redstone: 1.60, net: 1.50 }
+  };
+
+  var FAULTS = {
+    'Normal Load':         { code: 'BASELINE', msg: 'no fault injected — baseline load restored' },
+    'Chunk Storm':         { code: 'CHUNKS',   msg: 'chunk gen/IO flood injected' },
+    'Redstone Lag Machine':{ code: 'REDSTONE', msg: 'redstone clock contraption injected' },
+    'GC Pause Spike':      { code: 'GC',       msg: 'periodic stop-the-world pauses armed' }
+  };
+
+  var SERIES = [
+    { key: 'chunk',    label: 'Chunk Gen/IO',  color: '#38BDF8' },
+    { key: 'entity',   label: 'Entity AI',     color: '#A78BFA' },
+    { key: 'redstone', label: 'Redstone',      color: '#FB923C' },
+    { key: 'net',      label: 'Network Flush', color: '#2DD4BF' },
+    { key: 'gc',       label: 'GC Pause',      color: '#F472B6' }
+  ];
+
+  var SLIDERS = {
+    players:      { input: 'players',      out: 'playersOut', log: 'Player count',    suffix: '' },
+    viewDistance: { input: 'viewDistance', out: 'viewOut',    log: 'Render distance', suffix: '' },
+    mobDensity:   { input: 'mobDensity',   out: 'mobOut',     log: 'Mob spawn rate',  suffix: '%' }
+  };
+
+  /* ---------------------------------------------------------------
+   * state
+   * --------------------------------------------------------------- */
+  var S = {
+    preset: 'Vanilla 1.21',
+    fault: 'Normal Load',
+    players: 24,
+    viewDistance: 10,
+    mobDensity: 100,
+    paused: false,
+    tick: 0,
+    simTime: 0,
+    mspt: 12,
+    tps: 20,
+    budgetPct: 24,
+    status: 'SMOOTH',
+    lastLoggedStatus: 'SMOOTH',
+    overrunCooldown: 0,
+    hist: [],
+    burst: { left: 0, total: 46, power: 0 },
+    gcCountdown: 60,
+    gcFlash: 0,
+    yMax: 80,
+    peak: 0,
+    lastComp: { chunk: 0, entity: 0, redstone: 0, net: 0, gc: 0, total: 0 }
+  };
+
+  var HEAT = new Float32Array(N);
+  var LOADED = new Uint8Array(N);
+  var lastLogged = { players: 24, viewDistance: 10, mobDensity: 100 };
+  var phase = 0;
+  var acc = 0;
+  var lastTs = 0;
+  var lastHudTs = 0;
+  var logTotal = 0;
+  var hintSig = '';
+
+  /* ---------------------------------------------------------------
+   * dom
+   * --------------------------------------------------------------- */
+  function $(id) { return document.getElementById(id); }
+
+  var el = {
+    chipSim: $('chipSim'),
+    chipTick: $('chipTick'),
+    presetNote: $('presetNote'),
+    pauseBtn: $('pauseBtn'),
+    burstBtn: $('burstBtn'),
+    hintCount: $('hintCount'),
+    hints: $('hints'),
+    splitBar: $('splitBar'),
+    splitCap: $('splitCap'),
+    tpsVal: $('tpsVal'),
+    tpsFill: $('tpsFill'),
+    msptVal: $('msptVal'),
+    msptFill: $('msptFill'),
+    budgetVal: $('budgetVal'),
+    budgetFill: $('budgetFill'),
+    badge: $('statusBadge'),
+    statusText: $('statusText'),
+    statusSub: $('statusSub'),
+    wave: $('waveCv'),
+    heat: $('heatCv'),
+    logList: $('logList'),
+    logCount: $('logCount')
+  };
+  var splitSpans = el.splitBar.children;
+  var presetBtns = document.querySelectorAll('[data-preset]');
+  var faultBtns = document.querySelectorAll('[data-fault]');
+  var sliderEls = {};
+  var sliderOuts = {};
+  Object.keys(SLIDERS).forEach(function (key) {
+    sliderEls[key] = $(SLIDERS[key].input);
+    sliderOuts[key] = $(SLIDERS[key].out);
+  });
+
+  /* ---------------------------------------------------------------
+   * small helpers
+   * --------------------------------------------------------------- */
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function pad6(n) { var s = String(n); while (s.length < 6) { s = '0' + s; } return s; }
+  function fmtTime(ms) {
+    var tenths = Math.floor(ms / 100);
+    var m = Math.floor(tenths / 600);
+    var s = Math.floor((tenths % 600) / 10);
+    var d = tenths % 10;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s + '.' + d;
+  }
+  function setText(node, value) { if (node.textContent !== value) { node.textContent = value; } }
+
+  /* ---------------------------------------------------------------
+   * simulation model (synthetic)
+   * --------------------------------------------------------------- */
+  function computeTarget() {
+    var P = S.players, V = S.viewDistance, M = S.mobDensity;
+    var k = PRESETS[S.preset];
+    var c = {
+      chunk: (1.2 + 0.9 * Math.pow(V / 10, 1.6)) * (0.6 + 0.4 * P / 24) * k.chunk,
+      entity: (2.0 + 0.085 * P) * Math.pow(M / 100, 1.25) * k.entity,
+      redstone: (0.8 + 0.02 * P) * k.redstone,
+      net: (0.5 + 0.045 * P) * k.net,
+      gc: 0
+    };
+    if (S.fault === 'Chunk Storm') {
+      c.chunk += 34 + 1.0 * V;
+    } else if (S.fault === 'Redstone Lag Machine') {
+      c.redstone += 47;
+    } else if (S.fault === 'GC Pause Spike') {
+      c.entity += 6;
+    }
+    if (S.burst.left > 0) {
+      var e = S.burst.left / S.burst.total;
+      var add = S.burst.power * (0.3 + 0.7 * e);
+      c.chunk += add * 0.40;
+      c.entity += add * 0.45;
+      c.redstone += add * 0.15;
+    }
+    return c;
+  }
+
+  /* hysteretic thresholds keep the badge from flapping at the boundary */
+  function statusFrom(mspt, prev) {
+    if (prev === 'SMOOTH')  { return mspt >= 50 ? 'LAGGING' : 'SMOOTH'; }
+    if (prev === 'LAGGING') { return mspt >= 75 ? 'OVERLOADED' : (mspt < 47 ? 'SMOOTH' : 'LAGGING'); }
+    return mspt < 71 ? (mspt < 47 ? 'SMOOTH' : 'LAGGING') : 'OVERLOADED';
+  }
+
+  /* status comes from the actual current tick (instantMs) so stop-the-world
+     pauses are never hidden by display smoothing; TPS/budget stay smoothed */
+  function updateDerived(instantMs) {
+    var m = Math.max(0.5, S.mspt);
+    S.tps = Math.min(20, 1000 / m);
+    S.budgetPct = m / BUDGET_MS * 100;
+    var st = statusFrom(instantMs != null ? instantMs : m, S.status);
+    if (st !== S.status) {
+      S.status = st;
+      applyStatusToDom();
+    }
+  }
+
+  function applyStatusToDom() {
+    el.badge.setAttribute('data-status', S.status);
+    el.statusText.textContent = S.status;
+    el.statusSub.textContent = S.status === 'SMOOTH'
+      ? 'inside the 50 ms tick budget'
+      : (S.status === 'LAGGING' ? 'ticks overrunning the 50 ms budget' : 'far past the 50 ms budget');
+  }
+
+  function simTick(silent) {
+    S.tick += 1;
+    S.simTime += TICK_MS;
+    var c = computeTarget();
+
+    if (S.fault === 'GC Pause Spike') {
+      S.gcCountdown -= 1;
+      if (S.gcCountdown <= 0) {
+        var pause = 95 + Math.random() * 70;
+        c.gc = pause;
+        S.gcFlash = 1;
+        S.gcCountdown = 38 + Math.floor(Math.random() * 16);
+        if (!silent) {
+          logEvent('GC', 'Stop-the-world GC pause of ' + pause.toFixed(0) + ' ms hit a tick');
+        }
+      }
+    }
+
+    var total = 0;
+    for (var i = 0; i < SERIES.length; i++) {
+      var key = SERIES[i].key;
+      if (key !== 'gc') { c[key] = c[key] * (0.95 + Math.random() * 0.10); }
+      total += c[key];
+    }
+    c.total = total;
+    S.lastComp = c;
+    S.hist.push(c);
+    if (S.hist.length > WINDOW) { S.hist.shift(); }
+
+    if (S.burst.left > 0) {
+      S.burst.left -= 1;
+      if (S.burst.left === 0 && !silent) {
+        logEvent('SPIKE', 'Lag burst subsided — load decaying back to baseline');
+      }
+    }
+
+    S.mspt += (total - S.mspt) * 0.32;
+    updateDerived(total);
+    if (!silent) { checkStatusEvents(); }
+    updateHeat();
+    updateYMax();
+  }
+
+  function checkStatusEvents() {
+    if (S.overrunCooldown > 0) { S.overrunCooldown -= 1; }
+    if (S.status === S.lastLoggedStatus) { return; }
+    var prev = S.lastLoggedStatus;
+    S.lastLoggedStatus = S.status;
+    if (S.status === 'OVERLOADED') {
+      if (S.overrunCooldown === 0) {
+        logEvent('OVERRUN', 'Tick budget at ' + S.budgetPct.toFixed(0) + '% of 50 ms — ticks badly overrunning');
+        S.overrunCooldown = 24;
+      }
+    } else if (S.status === 'LAGGING') {
+      if (S.overrunCooldown === 0) {
+        logEvent('OVERRUN', 'Tick budget exceeded — ' + S.mspt.toFixed(1) + ' ms per tick vs 50 ms limit');
+        S.overrunCooldown = 24;
+      }
+    } else if (prev === 'LAGGING' || prev === 'OVERLOADED') {
+      logEvent('RECOVER', 'Tick budget recovered — ' + S.mspt.toFixed(1) + ' ms per tick');
+      S.overrunCooldown = 0;
+    }
+  }
+
+  /* immediate reaction to any control change */
+  function applyImmediate() {
+    var c = computeTarget();
+    c.total = c.chunk + c.entity + c.redstone + c.net + c.gc;
+    S.mspt += (c.total - S.mspt) * 0.8;
+    S.lastComp = c;
+    updateDerived();
+    recomputeLoaded();
+    updateHeat();
+    updateYMax();
+    renderHints();
+    updateSplit();
+  }
+
+  /* ---------------------------------------------------------------
+   * heatmap model
+   * --------------------------------------------------------------- */
+  function recomputeLoaded() {
+    var R = S.viewDistance;
+    for (var i = 0; i < N; i++) {
+      var cx = ((i % COLS) + 0.5) * CELL - WORLD_W / 2;
+      var cy = (Math.floor(i / COLS) + 0.5) * CELL - WORLD_H / 2;
+      LOADED[i] = Math.sqrt(cx * cx + cy * cy) <= R ? 1 : 0;
+    }
+  }
+
+  function updateHeat() {
+    var storm = S.fault === 'Chunk Storm';
+    var red = S.fault === 'Redstone Lag Machine';
+    var gc = S.fault === 'GC Pause Spike';
+    var P = S.players;
+    var t = S.tick;
+    var R = Math.max(4, S.viewDistance);
+    for (var i = 0; i < N; i++) {
+      var target = 0;
+      if (LOADED[i]) {
+        var c = i % COLS;
+        var r = Math.floor(i / COLS);
+        var cx = (c + 0.5) * CELL - WORLD_W / 2;
+        var cy = (r + 0.5) * CELL - WORLD_H / 2;
+        var near = 1 - Math.min(1, Math.sqrt(cx * cx + cy * cy) / R);
+        target = 0.10 + 0.22 * near + 0.0035 * P;
+        if (Math.random() < 0.05 + 0.003 * P) { target += 0.30; }
+        if (storm) {
+          var wave = Math.sin(t * 0.19 + c * 0.42 + r * 0.31);
+          target += 0.30 + 0.38 * (wave * 0.5 + 0.5);
+          if (Math.random() < 0.22) { target += 0.25; }
+        }
+        if (red && c >= RED.c0 && c <= RED.c1 && r >= RED.r0 && r <= RED.r1) {
+          target = 0.82 + 0.18 * Math.sin(t * 0.8 + c * 1.3 + r * 0.7);
+        }
+        if (gc && S.gcFlash > 0) { target += 0.30 * S.gcFlash; }
+      }
+      if (target > 1) { target = 1; }
+      HEAT[i] += (target - HEAT[i]) * 0.42;
+    }
+    if (S.gcFlash > 0) { S.gcFlash = Math.max(0, S.gcFlash - 0.25); }
+  }
+
+  function updateYMax() {
+    var peak = 0;
+    for (var i = 0; i < S.hist.length; i++) {
+      if (S.hist[i].total > peak) { peak = S.hist[i].total; }
+    }
+    S.peak = peak;
+    var want = Math.max(70, Math.ceil((peak * 1.12) / 10) * 10);
+    if (want > 260) { want = 260; }
+    S.yMax += (want - S.yMax) * 0.18;
+  }
+
+  /* ---------------------------------------------------------------
+   * colour ramp for the heatmap
+   * --------------------------------------------------------------- */
+  var LUT = [];
+  (function () {
+    var stops = [
+      [0.00, [16, 24, 38]],
+      [0.22, [14, 58, 92]],
+      [0.48, [14, 165, 233]],
+      [0.72, [245, 158, 11]],
+      [1.00, [239, 68, 68]]
+    ];
+    for (var i = 0; i < 64; i++) {
+      var t = i / 63;
+      var a = stops[0];
+      var b = stops[stops.length - 1];
+      for (var s = 0; s < stops.length - 1; s++) {
+        if (t >= stops[s][0] && t <= stops[s + 1][0]) { a = stops[s]; b = stops[s + 1]; break; }
+      }
+      var span = b[0] - a[0];
+      var k = span <= 0 ? 0 : (t - a[0]) / span;
+      LUT.push('rgb(' +
+        Math.round(a[1][0] + (b[1][0] - a[1][0]) * k) + ',' +
+        Math.round(a[1][1] + (b[1][1] - a[1][1]) * k) + ',' +
+        Math.round(a[1][2] + (b[1][2] - a[1][2]) * k) + ')');
+    }
+  })();
+  function rampColor(v) {
+    var i = Math.round(clamp(v, 0, 1) * 63);
+    return LUT[i];
+  }
+
+  /* ---------------------------------------------------------------
+   * canvas plumbing
+   * --------------------------------------------------------------- */
+  function fitCanvas(cv) {
+    var dpr = window.devicePixelRatio || 1;
+    if (dpr < 1) { dpr = 1; }
+    if (dpr > 3) { dpr = 3; }
+    var w = cv.clientWidth || 320;
+    var h = cv.clientHeight || 200;
+    var tw = Math.round(w * dpr);
+    var th = Math.round(h * dpr);
+    if (cv.width !== tw || cv.height !== th) { cv.width = tw; cv.height = th; }
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: w, h: h, dpr: dpr };
+  }
+
+  function drawWave() {
+    var f = fitCanvas(el.wave);
+    var ctx = f.ctx, w = f.w, h = f.h, dpr = f.dpr;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0A0E15';
+    ctx.fillRect(0, 0, w, h);
+
+    var L = 46, R = 12, T = 26, B = 20;
+    var pw = Math.max(20, w - L - R);
+    var ph = Math.max(20, h - T - B);
+    var yMax = S.yMax;
+    function yOf(ms) { return T + ph - (ms / yMax) * ph; }
+
+    /* over-budget zone */
+    var y50 = yOf(BUDGET_MS);
+    ctx.fillStyle = 'rgba(248,113,113,0.05)';
+    ctx.fillRect(L, T, pw, Math.max(0, y50 - T));
+
+    /* grid */
+    ctx.lineWidth = 1;
+    ctx.font = '11px ' + MONO;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'right';
+    var step = yMax > 120 ? 50 : 25;
+    for (var v = 0; v <= yMax + 0.01; v += step) {
+      var gy = Math.round(yOf(v)) + 0.5;
+      ctx.strokeStyle = v === 0 ? '#2C3D59' : '#182232';
+      ctx.beginPath();
+      ctx.moveTo(L, gy);
+      ctx.lineTo(L + pw, gy);
+      ctx.stroke();
+      if (v === BUDGET_MS) {
+        ctx.fillStyle = '#FBBF24';
+        ctx.font = '700 11px ' + MONO;
+        ctx.fillText(String(v), L - 7, gy);
+        ctx.font = '11px ' + MONO;
+      } else {
+        ctx.fillStyle = '#7E90AC';
+        ctx.fillText(String(v), L - 7, gy);
+      }
+    }
+
+    /* budget threshold line */
+    var ly = Math.round(y50) + 0.5;
+    ctx.strokeStyle = 'rgba(251,191,36,0.25)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(L, ly);
+    ctx.lineTo(L + pw, ly);
+    ctx.stroke();
+    ctx.strokeStyle = '#FBBF24';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(L, ly);
+    ctx.lineTo(L + pw, ly);
+    ctx.stroke();
+
+    /* top band: axis unit, budget tag, peak */
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#7E90AC';
+    ctx.font = '11px ' + MONO;
+    ctx.fillText('ms', 6, 13);
+    ctx.strokeStyle = '#FBBF24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(L, 13);
+    ctx.lineTo(L + 16, 13);
+    ctx.stroke();
+    ctx.fillStyle = '#FBBF24';
+    ctx.font = '600 11px ' + MONO;
+    ctx.fillText('50ms (20 TPS) budget', L + 22, 13);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#93A4BE';
+    ctx.font = '11px ' + MONO;
+    ctx.fillText('peak ' + S.peak.toFixed(1) + ' ms', L + pw, 13);
+
+    /* stacked bars */
+    var bw = pw / WINDOW;
+    var gap = bw > 5 ? 1.5 : (bw > 3 ? 1 : 0.5);
+    var n = S.hist.length;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(L, T, pw, ph);
+    ctx.clip();
+    for (var i = 0; i < n; i++) {
+      var d = S.hist[i];
+      var age = (n - 1 - i) + (1 - phase);
+      var x = L + pw - (age + 1) * bw;
+      if (x > L + pw || x + bw < L) { continue; }
+      var xx = Math.round(x * dpr) / dpr;
+      var ww = Math.max(1, Math.round((bw - gap) * dpr) / dpr);
+      var yb = T + ph;
+      for (var s = 0; s < SERIES.length; s++) {
+        var val = d[SERIES[s].key];
+        if (!(val > 0)) { continue; }
+        var hh = (val / yMax) * ph;
+        var y1 = yb - hh;
+        ctx.fillStyle = SERIES[s].color;
+        ctx.fillRect(xx, y1, ww, hh + 0.5);
+        yb = y1;
+      }
+      if (d.total > BUDGET_MS) {
+        ctx.fillStyle = '#F87171';
+        ctx.fillRect(xx, yb - 2, ww, 2);
+      }
+    }
+
+    /* status-coloured envelope over the bar tops + glowing "now" head */
+    var pts = [];
+    for (var e = 0; e < n; e++) {
+      var ed = S.hist[e];
+      var eAge = (n - 1 - e) + (1 - phase);
+      var ex = L + pw - (eAge + 1) * bw;
+      if (ex < L || ex > L + pw) { continue; }
+      pts.push(ex + bw / 2, yOf(ed.total));
+    }
+    if (pts.length >= 4) {
+      var sc = S.status === 'SMOOTH' ? '#34D399' : (S.status === 'LAGGING' ? '#FBBF24' : '#F87171');
+      ctx.beginPath();
+      ctx.moveTo(pts[0], pts[1]);
+      for (var p = 2; p < pts.length; p += 2) { ctx.lineTo(pts[p], pts[p + 1]); }
+      ctx.strokeStyle = sc;
+      ctx.lineWidth = 1.5;
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = sc;
+      ctx.shadowBlur = 8;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      var hx = pts[pts.length - 2], hy = pts[pts.length - 1];
+      ctx.fillStyle = '#FFFFFF';
+      ctx.shadowColor = sc;
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+
+    /* x axis */
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#7E90AC';
+    ctx.font = '11px ' + MONO;
+    ctx.textAlign = 'left';
+    ctx.fillText('-' + (WINDOW * TICK_MS / 1000).toFixed(1) + 's', L, h - 9);
+    ctx.textAlign = 'center';
+    ctx.fillText('-' + (WINDOW * TICK_MS / 2000).toFixed(1) + 's', L + pw / 2, h - 9);
+    ctx.textAlign = 'right';
+    ctx.fillText('now', L + pw, h - 9);
+  }
+
+  function drawHeat() {
+    var f = fitCanvas(el.heat);
+    var ctx = f.ctx, w = f.w, h = f.h;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0A0E15';
+    ctx.fillRect(0, 0, w, h);
+
+    var pad = 10, stripH = 30, gapH = 8;
+    var gw = Math.max(20, w - pad * 2);
+    var gh = Math.max(20, h - pad * 2 - stripH - gapH);
+    var cw = gw / COLS;
+    var ch = gh / ROWS;
+
+    for (var r = 0; r < ROWS; r++) {
+      for (var c = 0; c < COLS; c++) {
+        var i = r * COLS + c;
+        ctx.fillStyle = LOADED[i] ? rampColor(HEAT[i]) : '#0D131D';
+        ctx.fillRect(pad + c * cw + 0.5, pad + r * ch + 0.5, Math.max(1, cw - 1), Math.max(1, ch - 1));
+      }
+    }
+
+    if (S.fault === 'Redstone Lag Machine') {
+      ctx.strokeStyle = 'rgba(251,146,60,0.95)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(
+        Math.round(pad + RED.c0 * cw) + 0.5,
+        Math.round(pad + RED.r0 * ch) + 0.5,
+        Math.round((RED.c1 - RED.c0 + 1) * cw) - 1,
+        Math.round((RED.r1 - RED.r0 + 1) * ch) - 1
+      );
+    }
+
+    /* player marker */
+    var px = pad + (COLS / 2) * cw;
+    var py = pad + (ROWS / 2) * ch;
+    ctx.fillStyle = '#0B0F17';
+    ctx.beginPath();
+    ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.beginPath();
+    ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* tick pulse strip */
+    var sy = pad + gh + gapH;
+    ctx.fillStyle = '#0D131D';
+    ctx.fillRect(pad, sy, gw, stripH);
+    var bars = 64;
+    var sw = gw / bars;
+    var n = S.hist.length;
+    var inner = stripH - 6;
+    var pulseMax = Math.max(80, S.peak);
+    for (var b = 0; b < bars; b++) {
+      var idx = n - bars + b;
+      if (idx < 0) { continue; }
+      var d = S.hist[idx];
+      var ratio = Math.min(1, d.total / pulseMax);
+      var bh = Math.max(1.5, ratio * inner);
+      ctx.fillStyle = d.total > BUDGET_MS ? '#F87171' : (d.total > 40 ? '#FBBF24' : '#38BDF8');
+      ctx.fillRect(pad + b * sw + 0.5, sy + stripH - 3 - bh, Math.max(1, sw - 1), bh);
+    }
+    var lim = sy + stripH - 3 - (BUDGET_MS / pulseMax) * inner;
+    ctx.strokeStyle = 'rgba(251,191,36,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(pad, Math.round(lim) + 0.5);
+    ctx.lineTo(pad + gw, Math.round(lim) + 0.5);
+    ctx.stroke();
+
+    /* scanline */
+    var sx = pad + gw - ((1 - phase) * sw);
+    ctx.fillStyle = 'rgba(232,238,249,0.55)';
+    ctx.fillRect(Math.round(sx), sy, 1, stripH);
+  }
+
+  /* ---------------------------------------------------------------
+   * hints + cost split
+   * --------------------------------------------------------------- */
+  function estimateSave(key, value) {
+    var keep = S[key];
+    S[key] = value;
+    var low = computeTarget();
+    S[key] = keep;
+    var now = computeTarget();
+    return Math.max(0, (now.chunk + now.entity + now.redstone + now.net) - (low.chunk + low.entity + low.redstone + low.net));
+  }
+
+  function computeHints() {
+    var h = [];
+    if (S.fault === 'Chunk Storm') {
+      h.push({ sev: 'crit', tag: 'FAULT', title: 'Chunk flood fault active',
+        body: 'Chunk gen/IO is flooding the tick. Pre-generate the world, cap chunk loads per tick, or cut render distance.' });
+    }
+    if (S.fault === 'Redstone Lag Machine') {
+      h.push({ sev: 'crit', tag: 'FAULT', title: 'Redstone contraption fault active',
+        body: 'A redstone clock is eating the tick. Add a redstone tick limiter, or isolate the contraption in its own world.' });
+    }
+    if (S.fault === 'GC Pause Spike') {
+      h.push({ sev: 'crit', tag: 'FAULT', title: 'GC pause fault active',
+        body: 'Stop-the-world pauses stall ticks. Raise the heap, tune GC flags, and cut allocation churn from entities and chunks.' });
+    }
+    if (S.viewDistance >= 16) {
+      h.push({ sev: 'warn', tag: 'THRESHOLD', title: 'Render distance ' + S.viewDistance + ' ≥ 16',
+        body: 'Chunk gen/IO climbs fast with render distance. Dropping to 12 saves about ' + estimateSave('viewDistance', 12).toFixed(1) + ' ms per tick.' });
+    }
+    if (S.mobDensity >= 140) {
+      h.push({ sev: 'warn', tag: 'THRESHOLD', title: 'Mob spawn rate ' + S.mobDensity + '% ≥ 140%',
+        body: 'Entity AI and collision cost is elevated. Capping at 100% saves about ' + estimateSave('mobDensity', 100).toFixed(1) + ' ms per tick.' });
+    }
+    if (S.players >= 45) {
+      h.push({ sev: 'warn', tag: 'THRESHOLD', title: 'Player count ' + S.players + ' ≥ 45',
+        body: 'Network flush and entity tracking scale with players. Try a proxy, or lower entity view distance.' });
+    }
+    if (S.preset === 'Heavy Modpack') {
+      h.push({ sev: 'info', tag: 'PROFILE', title: 'Modded profile active',
+        body: 'Mod tick handlers dominate here. Sample the server and defer or remove the heaviest handlers.' });
+    }
+    if (S.preset === 'Vanilla 1.21') {
+      h.push({ sev: 'info', tag: 'PROFILE', title: 'Baseline profile active',
+        body: 'The optimized profile usually cuts entity and chunk cost by 20–30% on the same hardware.' });
+    }
+    var budget = Math.round(S.budgetPct / 5) * 5;
+    if (budget >= 85 && h.length === 0) {
+      h.push({ sev: 'warn', tag: 'BUDGET', title: 'Tick budget at ' + budget + '% of 50 ms',
+        body: 'Under 15% headroom left before ticks start overrunning the budget.' });
+    }
+    if (h.length === 0) {
+      h.push({ sev: 'ok', tag: 'NOMINAL', title: 'Nominal configuration',
+        body: 'Every parameter sits inside the budget and tick headroom is healthy.' });
+    }
+    return h;
+  }
+
+  function renderHints() {
+    var hints = computeHints();
+    var sig = '';
+    for (var i = 0; i < hints.length; i++) {
+      sig += hints[i].sev + '|' + hints[i].tag + '|' + hints[i].title + '|' + hints[i].body + '~';
+    }
+    if (sig === hintSig) { return; }
+    hintSig = sig;
+    el.hints.textContent = '';
+    for (var j = 0; j < hints.length; j++) {
+      var item = document.createElement('div');
+      item.className = 'hint';
+      item.setAttribute('data-sev', hints[j].sev);
+      var head = document.createElement('div');
+      head.className = 'hint-head';
+      var tag = document.createElement('span');
+      tag.className = 'hint-tag';
+      tag.textContent = hints[j].tag;
+      var title = document.createElement('span');
+      title.className = 'hint-title';
+      title.textContent = hints[j].title;
+      head.appendChild(tag);
+      head.appendChild(title);
+      var body = document.createElement('div');
+      body.className = 'hint-body';
+      body.textContent = hints[j].body;
+      item.appendChild(head);
+      item.appendChild(body);
+      el.hints.appendChild(item);
+    }
+    setText(el.hintCount, hints.length + (hints.length === 1 ? ' hint' : ' hints'));
+  }
+
+  function updateSplit() {
+    var c = S.lastComp;
+    var total = c.total > 0 ? c.total : 1;
+    var bestIdx = 0;
+    var bestVal = -1;
+    for (var i = 0; i < SERIES.length; i++) {
+      var v = c[SERIES[i].key] || 0;
+      splitSpans[i].style.width = (v / total * 100).toFixed(2) + '%';
+      if (v > bestVal) { bestVal = v; bestIdx = i; }
+    }
+    setText(el.splitCap, 'Dominant cost: ' + SERIES[bestIdx].label + ' — ' +
+      (bestVal / total * 100).toFixed(0) + '% of tick (' + bestVal.toFixed(1) + ' ms)');
+  }
+
+  /* ---------------------------------------------------------------
+   * event log
+   * --------------------------------------------------------------- */
+  function logEvent(tag, msg) {
+    logTotal += 1;
+    var li = document.createElement('li');
+    li.className = 'log-item t-' + tag.toLowerCase();
+    var time = document.createElement('span');
+    time.className = 'log-time';
+    time.textContent = fmtTime(S.simTime);
+    var tagEl = document.createElement('span');
+    tagEl.className = 'log-tag';
+    tagEl.textContent = tag;
+    var body = document.createElement('span');
+    body.className = 'log-msg';
+    body.textContent = msg;
+    li.appendChild(time);
+    li.appendChild(tagEl);
+    li.appendChild(body);
+    el.logList.insertBefore(li, el.logList.firstChild);
+    while (el.logList.children.length > 120) {
+      el.logList.removeChild(el.logList.lastChild);
+    }
+    setText(el.logCount, logTotal + (logTotal === 1 ? ' event' : ' events'));
+  }
+
+  /* ---------------------------------------------------------------
+   * controls
+   * --------------------------------------------------------------- */
+  function updatePills() {
+    for (var i = 0; i < presetBtns.length; i++) {
+      var p = presetBtns[i];
+      p.setAttribute('aria-pressed', p.getAttribute('data-preset') === S.preset ? 'true' : 'false');
+    }
+    for (var j = 0; j < faultBtns.length; j++) {
+      var f = faultBtns[j];
+      f.setAttribute('aria-pressed', f.getAttribute('data-fault') === S.fault ? 'true' : 'false');
+    }
+    setText(el.presetNote, 'profile: ' + PRESETS[S.preset].code);
+  }
+
+  function setPreset(name) {
+    if (!PRESETS[name]) { return; }
+    S.preset = name;
+    var k = PRESETS[name];
+    updatePills();
+    applyImmediate();
+    logEvent('PRESET', 'Server preset applied → [' + k.code + '] chunk ×' + k.chunk.toFixed(2) +
+      ' · entity ×' + k.entity.toFixed(2) + ' · redstone ×' + k.redstone.toFixed(2) + ' · net ×' + k.net.toFixed(2));
+  }
+
+  function setFault(name) {
+    if (!FAULTS[name]) { return; }
+    S.fault = name;
+    if (name === 'GC Pause Spike') { S.gcCountdown = 14; }
+    updatePills();
+    applyImmediate();
+    logEvent('FAULT', 'Fault state → [' + FAULTS[name].code + '] ' + FAULTS[name].msg);
+  }
+
+  function updateSliderUi(key) {
+    var input = sliderEls[key];
+    var min = Number(input.min);
+    var max = Number(input.max);
+    var v = S[key];
+    setText(sliderOuts[key], String(v));
+    input.style.setProperty('--pct', ((v - min) / (max - min) * 100).toFixed(1) + '%');
+  }
+
+  function applySliderValue(key, value) {
+    var input = sliderEls[key];
+    var min = Number(input.min);
+    var max = Number(input.max);
+    var v = clamp(Math.round(value), min, max);
+    if (!isFinite(v)) { return; }
+    if (S[key] === v) { updateSliderUi(key); return; }
+    S[key] = v;
+    updateSliderUi(key);
+    if (S.paused) { renderHints(); updateSplit(); return; }
+    applyImmediate();
+    if (lastLogged[key] !== v) {
+      lastLogged[key] = v;
+      logEvent('LOAD', SLIDERS[key].log + ' set → ' + v + SLIDERS[key].suffix);
+    }
+  }
+
+  function syncSliders() {
+    for (var key in SLIDERS) {
+      if (Object.prototype.hasOwnProperty.call(SLIDERS, key)) {
+        var raw = Number(sliderEls[key].value);
+        if (isFinite(raw) && Math.round(raw) !== S[key]) {
+          applySliderValue(key, raw);
+        }
+      }
+    }
+  }
+
+  function togglePause() {
+    S.paused = !S.paused;
+    el.pauseBtn.setAttribute('aria-pressed', S.paused ? 'true' : 'false');
+    el.chipSim.textContent = S.paused ? 'SIM PAUSED' : 'SIM RUNNING';
+    el.chipSim.className = 'chip ' + (S.paused ? 'paused' : 'live');
+    logEvent('SIM', S.paused ? 'Simulation paused — ticks frozen' : 'Simulation resumed — ticks advancing');
+  }
+
+  function triggerBurst() {
+    S.burst.total = 46;
+    S.burst.left = 46;
+    S.burst.power = 34 + Math.random() * 8;
+    applyImmediate();
+    logEvent('SPIKE', 'Lag burst injected — +' + S.burst.power.toFixed(0) + ' ms per tick, decaying over ' +
+      (S.burst.total * TICK_MS / 1000).toFixed(1) + ' s');
+  }
+
+  /* ---------------------------------------------------------------
+   * HUD
+   * --------------------------------------------------------------- */
+  function updateHud(ts) {
+    if (ts - lastHudTs < 90) { return; }
+    lastHudTs = ts;
+    setText(el.tpsVal, S.tps.toFixed(1));
+    setText(el.msptVal, S.mspt.toFixed(1));
+    setText(el.budgetVal, S.budgetPct.toFixed(1));
+    setText(el.chipTick, 'tick ' + pad6(S.tick));
+
+    el.tpsFill.style.width = (S.tps / 20 * 100).toFixed(1) + '%';
+    el.tpsFill.style.backgroundColor = S.tps >= 19.5 ? '#34D399' : (S.tps >= 15 ? '#FBBF24' : '#F87171');
+
+    el.msptFill.style.width = Math.min(100, S.mspt / 75 * 100).toFixed(1) + '%';
+    el.msptFill.style.backgroundColor = S.mspt < 45 ? '#34D399' : (S.mspt < 70 ? '#FBBF24' : '#F87171');
+
+    el.budgetFill.style.width = Math.min(100, S.budgetPct / 150 * 100).toFixed(1) + '%';
+    el.budgetFill.style.backgroundColor = S.budgetPct < 90 ? '#34D399' : (S.budgetPct < 100 ? '#FBBF24' : '#F87171');
+
+    updateSplit();
+    renderHints();
+  }
+
+  /* ---------------------------------------------------------------
+   * debug probe
+   * --------------------------------------------------------------- */
+  /* stable live getter object: enumerable, JSON-serializable, no per-frame mutation */
+  window.__APP_DEBUG__ = {};
+  Object.defineProperties(window.__APP_DEBUG__, {
+    preset:       { get: function () { return S.preset; },       enumerable: true },
+    fault:        { get: function () { return S.fault; },        enumerable: true },
+    players:      { get: function () { return S.players; },      enumerable: true },
+    viewDistance: { get: function () { return S.viewDistance; }, enumerable: true },
+    mobDensity:   { get: function () { return S.mobDensity; },   enumerable: true },
+    tps:          { get: function () { return Math.round(S.tps * 10) / 10; },       enumerable: true },
+    mspt:         { get: function () { return Math.round(S.mspt * 100) / 100; },   enumerable: true },
+    status:       { get: function () { return S.status; },       enumerable: true },
+    budgetPct:    { get: function () { return Math.round(S.budgetPct * 10) / 10; }, enumerable: true },
+    tick:         { get: function () { return S.tick; },         enumerable: true },
+    paused:       { get: function () { return S.paused; },       enumerable: true }
+  });
+
+  /* ---------------------------------------------------------------
+   * main loop
+   * --------------------------------------------------------------- */
+  function frame(ts) {
+    if (!lastTs) { lastTs = ts; }
+    var dt = ts - lastTs;
+    lastTs = ts;
+    if (dt > 250) { dt = 250; }
+    if (dt < 0) { dt = 0; }
+
+    if (!S.paused) {
+      acc += dt;
+      var guard = 0;
+      while (acc >= TICK_MS && guard < 8) {
+        simTick(false);
+        acc -= TICK_MS;
+        guard += 1;
+      }
+      if (acc >= TICK_MS) { acc = 0; }
+      phase = acc / TICK_MS;
+    }
+
+    syncSliders();
+    drawWave();
+    drawHeat();
+    updateHud(ts);
+    window.requestAnimationFrame(frame);
+  }
+
+  /* ---------------------------------------------------------------
+   * wiring
+   * --------------------------------------------------------------- */
+  for (var b = 0; b < presetBtns.length; b++) {
+    (function (btn) {
+      btn.addEventListener('click', function () { setPreset(btn.getAttribute('data-preset')); });
+    })(presetBtns[b]);
+  }
+  for (var f = 0; f < faultBtns.length; f++) {
+    (function (btn) {
+      btn.addEventListener('click', function () { setFault(btn.getAttribute('data-fault')); });
+    })(faultBtns[f]);
+  }
+  Object.keys(SLIDERS).forEach(function (key) {
+    var input = sliderEls[key];
+    var handler = function () { applySliderValue(key, Number(input.value)); };
+    input.addEventListener('input', handler);
+    input.addEventListener('change', handler);
+  });
+  el.pauseBtn.addEventListener('click', togglePause);
+  el.burstBtn.addEventListener('click', triggerBurst);
+
+  /* ---------------------------------------------------------------
+   * boot
+   * --------------------------------------------------------------- */
+  for (var k = 0; k < WINDOW; k++) { simTick(true); }
+  S.mspt = S.hist[S.hist.length - 1].total;
+  updateDerived();
+  applyStatusToDom();
+  recomputeLoaded();
+  updateHeat();
+  updateYMax();
+  Object.keys(SLIDERS).forEach(updateSliderUi);
+  updatePills();
+  updateSplit();
+  renderHints();
+  logEvent('SIM', 'Simulation started — synthetic profile, 20 TPS target, 50 ms tick budget');
+
+  window.requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

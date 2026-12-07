@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MC-MEFrp 工具箱 · 在线仿真实验室（NetPulse Lab + TickScope Lab）</title>
+<style>
+  :root {
+    --bg: #080d16;
+    --panel: #101928;
+    --panel-2: #142136;
+    --border: #23334e;
+    --text: #e8effa;
+    --muted: #93a6c4;
+    --cyan: #38bdf8;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: radial-gradient(1200px 600px at 15% -10%, rgba(56,189,248,0.12), transparent 60%),
+                radial-gradient(900px 500px at 85% 0%, rgba(52,211,153,0.09), transparent 55%),
+                var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 36px 20px 56px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 12px; border-radius: 999px;
+    background: rgba(56,189,248,0.1); border: 1px solid rgba(56,189,248,0.35);
+    color: var(--cyan); font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
+  }
+  h1 { margin: 14px 0 8px; font-size: clamp(26px, 4vw, 38px); line-height: 1.2; letter-spacing: -0.02em; }
+  .lead { margin: 0 0 28px; color: var(--muted); max-width: 760px; font-size: 15px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 18px;
+    margin-bottom: 24px;
+  }
+  .card {
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+  .card:hover { border-color: var(--cyan); transform: translateY(-2px); }
+  .tag {
+    display: inline-block; font-size: 11px; font-weight: 700;
+    padding: 3px 9px; border-radius: 6px; margin-bottom: 10px;
+    text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  .tag-cyan { background: rgba(56,189,248,0.14); color: var(--cyan); }
+  .tag-green { background: rgba(52,211,153,0.14); color: var(--emerald); }
+  .tag-amber { background: rgba(251,191,36,0.14); color: var(--amber); }
+  .card h2 { margin: 0 0 8px; font-size: 20px; }
+  .card p { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 10px 16px; border-radius: 9px;
+    background: #0ea5e9; color: #05101c; font-weight: 700; font-size: 14px;
+    text-decoration: none; transition: background 0.15s ease;
+  }
+  .btn:hover { background: #38bdf8; }
+  .btn-ghost {
+    background: transparent; color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-ghost:hover { border-color: var(--cyan); background: rgba(56,189,248,0.08); }
+  .links-bar {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px 20px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .links-bar a { color: var(--cyan); text-decoration: none; font-weight: 600; margin-right: 16px; }
+  .links-bar a:hover { text-decoration: underline; }
+  .foot { margin-top: 22px; font-size: 12.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge">OPEN SOURCE · ZERO INSTALL · LIVE PLAYABLE LABS</span>
+    <h1>MC 联机排错与性能仿真实验室</h1>
+    <p class="lead">
+      把「联机连不上（<code>getsockopt</code> / NAT 阻断）」和「进服卡顿掉 TPS（50ms Tick 预算溢出）」两类完全不同的问题，做成打开网页就能动手实验的实时仿真器，并配套 Windows 一键本地体检脚本。
+    </p>
+
+    <div class="grid">
+      <div class="card">
+        <div>
+          <span class="tag tag-cyan">Network · NAT &amp; FRP</span>
+          <h2>NetPulse Lab · NAT 穿透数据包模拟器</h2>
+          <p>实时可视化 LAN 房主 ↔ 路由器 NAT ↔ FRP 中继 / 直连 P2P 数据包流向，一键注入 <code>getsockopt</code> 防火墙拦截、端口错配、Hairpin 环回故障与高丢包抖动，直观对比直连与中继差异。</p>
+        </div>
+        <a class="btn" href="./netpulse.html">立即打开 NetPulse Lab →</a>
+      </div>
+
+      <div class="card">
+        <div>
+          <span class="tag tag-green">Server · 20 TPS / MSPT</span>
+          <h2>TickScope Lab · 服务器卡顿预算示波器</h2>
+          <p>实时堆叠绘制 Chunk Gen/IO、Entity AI、Redstone 与 Network Flush 耗时占比对比 50ms（20 TPS）红线，模拟视距/玩家数/刷怪密度变化、区块风暴与 GC 停顿尖峰，实时给出优化建议。</p>
+        </div>
+        <a class="btn" href="./tickscope.html">立即打开 TickScope Lab →</a>
+      </div>
+
+      <div class="card">
+        <div>
+          <span class="tag tag-amber">Windows CLI · 3s Check</span>
+          <h2>MC-MEFrp Doctor · 一键联机体检工具</h2>
+          <p>纯本地只读、无需管理员权限的 PowerShell 体检脚本：自动抓出当前 <code>java/javaw</code> 真实监听端口、实测本机回环握手、核查防火墙规则并直接输出 ME Frp 面板 TCP 参数。</p>
+        </div>
+        <a class="btn btn-ghost" href="https://github.com/CCXAweiliam/mc-mefrp-doctor" target="_blank" rel="noopener">查看 GitHub 源码与下载 →</a>
+      </div>
+    </div>
+
+    <div class="links-bar">
+      <div>
+        <strong style="margin-right:12px;">官方参考：</strong>
+        <a href="https://www.mefrp.com/" target="_blank" rel="noopener">ME Frp（幻缘映射）官网</a>
+        <a href="https://docs.mefrp.com/docs/app/minecraft" target="_blank" rel="noopener">ME Frp Minecraft 联机官方指南</a>
+      </div>
+      <span style="font-size:12px; color:var(--muted);">纯前端离线仿真 · 全部使用 RFC 5737 示例地址</span>
+    </div>
+
+    <p class="foot">
+      说明｜个人开源工具与可视化演示项目，同步参与 ME Frp 官方用户内容征集活动。
+    </p>
+  </div>
+</body>
+</html>
