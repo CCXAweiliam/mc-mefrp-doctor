@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Voxel Arena · 3D 体素联机沙盒（MC 联机 + ME Frp 隧道仿真）</title>
+<style>
+  :root{
+    --bg:#080d16; --panel:#101928; --panel2:#142136; --border:#23334e;
+    --text:#e8effa; --muted:#93a6c4; --cyan:#38bdf8; --emerald:#34d399;
+    --amber:#fbbf24; --red:#f87171;
+  }
+  *{box-sizing:border-box}
+  html,body{
+    margin:0;padding:0;color:var(--text);line-height:1.55;
+    background:radial-gradient(1200px 600px at 15% -10%,rgba(56,189,248,.12),transparent 60%),
+               radial-gradient(900px 500px at 85% 0%,rgba(52,211,153,.09),transparent 55%),var(--bg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  .topbar{
+    position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:10px;
+    align-items:center;justify-content:space-between;padding:12px 18px;
+    border-bottom:1px solid var(--border);background:rgba(8,13,22,.86);backdrop-filter:blur(8px);
+  }
+  .back{
+    display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:9px;
+    border:1px solid var(--border);color:var(--text);text-decoration:none;font-weight:700;font-size:14px;
+  }
+  .back:hover{border-color:var(--cyan);background:rgba(56,189,248,.08)}
+  .badge{
+    display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;
+    background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.35);
+    color:var(--cyan);font-size:12px;font-weight:600;letter-spacing:.03em;
+  }
+  .layout{
+    display:grid;grid-template-columns:minmax(0,1fr) 392px;gap:16px;
+    max-width:1440px;margin:0 auto;padding:16px;align-items:start;
+  }
+  .stage{border:1px solid var(--border);border-radius:16px;overflow:hidden;background:#0b1424}
+  #cv{display:block;width:100%;height:min(74vh,720px);min-height:340px;touch-action:pan-y;cursor:crosshair}
+  .toolbar{
+    display:flex;flex-wrap:wrap;gap:8px 14px;padding:10px 12px;
+    border-top:1px solid var(--border);background:linear-gradient(180deg,var(--panel),var(--panel2));
+  }
+  .group{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+  .glab{font-size:11.5px;color:var(--muted);font-weight:700}
+  .btn{
+    appearance:none;border:1px solid var(--border);background:#0e1a2c;color:var(--text);
+    font:inherit;font-size:13px;font-weight:600;padding:7px 11px;border-radius:9px;cursor:pointer;transition:.15s;
+  }
+  .btn:hover{border-color:var(--cyan)}
+  .btn.on{background:rgba(56,189,248,.18);border-color:var(--cyan);color:#e2f6ff}
+  .btn.brk.on{background:rgba(248,113,113,.18);border-color:var(--red);color:#ffe3e3}
+  .hint{padding:8px 12px 11px;font-size:12px;color:var(--muted);background:var(--panel2);border-top:1px solid var(--border)}
+  .dock{border:1px solid var(--border);border-radius:16px;padding:14px;background:rgba(16,25,40,.62)}
+  .dock h2{margin:0 0 10px;font-size:16px}
+  .step{
+    display:flex;flex-direction:column;gap:9px;padding:12px;margin-bottom:12px;
+    border:1px solid var(--border);border-radius:12px;background:linear-gradient(180deg,var(--panel),var(--panel2));
+  }
+  .step h3{margin:0;font-size:13.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .num{
+    display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;
+    background:rgba(56,189,248,.16);color:var(--cyan);font-size:12px;font-weight:800;flex:none;
+  }
+  .big{
+    width:100%;padding:11px 14px;border-radius:10px;border:0;cursor:pointer;
+    background:#0ea5e9;color:#05101c;font:inherit;font-size:14px;font-weight:800;transition:.15s;
+  }
+  .big:hover{background:#38bdf8}
+  .big.green{background:#10b981}
+  .big.green:hover{background:#34d399}
+  .big.ghost{background:transparent;color:var(--text);border:1px solid var(--border);font-weight:700}
+  .big.ghost:hover{border-color:var(--red);color:#ffd9d9}
+  .status{
+    display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;
+    padding:4px 10px;border-radius:999px;border:1px solid var(--border);color:var(--muted);
+  }
+  .status.on{color:var(--emerald);border-color:rgba(52,211,153,.5);background:rgba(52,211,153,.1)}
+  .dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+  .stream{
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;
+    padding:10px;border:1px dashed var(--border);border-radius:12px;background:#0c1626;
+    opacity:.45;transition:.25s;
+  }
+  .stream.on{opacity:1;border-color:rgba(52,211,153,.55);background:rgba(16,185,129,.08)}
+  .node{font-size:11.5px;line-height:1.4;color:var(--muted);white-space:nowrap}
+  .node b{color:var(--text)}
+  .node code{color:var(--emerald);font-size:11.5px}
+  .wire{position:relative;height:30px;min-width:40px}
+  .wire .mid{
+    position:absolute;left:50%;top:0;transform:translateX(-50%);
+    font-size:10.5px;font-weight:800;color:var(--emerald);white-space:nowrap;
+  }
+  .wire .track{position:absolute;left:0;right:0;top:17px;height:5px;border-radius:5px;background:rgba(52,211,153,.18);overflow:hidden}
+  .wire .track i{
+    position:absolute;top:0;left:-20%;width:18%;height:100%;border-radius:5px;opacity:0;
+    background:linear-gradient(90deg,rgba(52,211,153,0),#34d399,rgba(52,211,153,0));
+  }
+  .stream.on .wire .track i{opacity:1;animation:pk 1.1s linear infinite}
+  .wire .track i:nth-child(2){animation-delay:-.28s}
+  .wire .track i:nth-child(3){animation-delay:-.56s}
+  .wire .track i:nth-child(4){animation-delay:-.84s}
+  @keyframes pk{from{left:-20%}to{left:102%}}
+  .sl{display:flex;flex-direction:column;gap:4px}
+  .sl .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12.5px}
+  .sl .row b{font-variant-numeric:tabular-nums;color:var(--cyan)}
+  input[type=range]{width:100%;accent-color:#38bdf8;margin:0}
+  .meter{display:grid;grid-template-columns:38px minmax(0,1fr) 74px;align-items:center;gap:8px;font-size:12.5px}
+  .bar{height:10px;border-radius:6px;background:#0b1524;border:1px solid var(--border);overflow:hidden}
+  .bar i{display:block;height:100%;width:50%;background:var(--emerald);transition:width .2s,background .2s}
+  .mval{text-align:right;font-variant-numeric:tabular-nums;font-weight:800}
+  .warn{display:none;padding:8px 10px;border-radius:10px;font-size:12.5px;font-weight:700}
+  .warn.show{display:block}
+  .warn.tps{background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);color:#ffe9b0}
+  .warn.ping{background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.45);color:#ffd9d9}
+  .log{list-style:none;margin:0;padding:0;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+  .log li{padding:5px 8px;border-radius:8px;background:#0c1626;border:1px solid var(--border)}
+  .log li b{color:var(--text);font-weight:700}
+  .toast{
+    position:fixed;left:50%;bottom:22px;transform:translate(-50%,24px);z-index:60;
+    max-width:92vw;padding:11px 16px;border-radius:12px;font-size:13.5px;font-weight:800;
+    text-align:center;opacity:0;pointer-events:none;transition:.25s;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .toast.err{background:#3a0f15;border:1px solid var(--red);color:#ffd5d5;box-shadow:0 12px 32px rgba(248,113,113,.28)}
+  .toast.ok{background:#0d2e24;border:1px solid var(--emerald);color:#d6fff1;box-shadow:0 12px 32px rgba(52,211,153,.24)}
+  .foot{max-width:1440px;margin:0 auto;padding:0 16px 26px;font-size:12px;color:var(--muted)}
+  @media (max-width:980px){
+    .layout{grid-template-columns:minmax(0,1fr)}
+    #cv{height:min(60vh,520px)}
+  }
+  @media (max-width:480px){
+    .topbar{padding:10px 12px}
+    .badge{font-size:11px;padding:4px 10px}
+    .layout{padding:10px;gap:12px}
+    .dock{padding:11px}
+    .btn{padding:7px 9px;font-size:12.5px}
+    .stream{grid-template-columns:1fr;gap:6px}
+    .wire{height:26px}
+    .node{white-space:normal}
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="back" href="./index.html">← 返回实验室首页</a>
+  <span class="badge">Powered by Qoder + MiniMax M4 · Pure Canvas</span>
+</header>
+
+<main class="layout">
+  <section class="stage">
+    <canvas id="cv" aria-label="3D 体素岛画布"></canvas>
+    <div class="toolbar">
+      <div class="group" id="tools">
+        <span class="glab">方块</span>
+        <button class="btn on" data-tool="grass">草方块</button>
+        <button class="btn" data-tool="gold">发光金块</button>
+        <button class="btn" data-tool="portal">传送门块</button>
+        <button class="btn brk" data-tool="break">拆方块</button>
+      </div>
+      <div class="group" id="rot">
+        <span class="glab">视角</span>
+        <button class="btn on" data-rot="0">0°</button>
+        <button class="btn" data-rot="90">90°</button>
+        <button class="btn" data-rot="180">180°</button>
+        <button class="btn" data-rot="270">270°</button>
+      </div>
+      <div class="group" id="light">
+        <span class="glab">光影</span>
+        <button class="btn on" data-light="0">日间晴空</button>
+        <button class="btn" data-light="1">晚霞光影</button>
+      </div>
+    </div>
+    <div class="hint">点按岛上的方块即可放置 / 拆除；金块与传送门块自带发光，瀑布与传送门粒子实时流动。</div>
+  </section>
+
+  <aside class="dock">
+    <h2>MC 联机 + ME Frp 隧道模拟器</h2>
+
+    <div class="step">
+      <h3><span class="num">1</span>对局域网开放（LAN）</h3>
+      <button class="big" id="b1">1. 开启对局域网开放</button>
+      <div><span class="status" id="st1"><span class="dot"></span>尚未开放</span></div>
+      <button class="big ghost" id="bTest">尝试让朋友直连</button>
+    </div>
+
+    <div class="step">
+      <h3><span class="num">2</span>ME Frp TCP 隧道</h3>
+      <button class="big green" id="b2">2. 开启 ME Frp TCP 隧道 (127.0.0.1)</button>
+      <div class="stream" id="stream">
+        <div class="node">房主电脑<br /><code>127.0.0.1:<span id="portTxt">-----</span></code></div>
+        <div class="wire">
+          <span class="mid">ME Frp TCP</span>
+          <div class="track"><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="node">朋友电脑<br /><b id="linkTxt">未连通</b></div>
+      </div>
+      <div><span class="status" id="st2"><span class="dot"></span>隧道未启动</span></div>
+    </div>
+
+    <div class="step">
+      <h3><span class="num">3</span>卡顿分锅实验</h3>
+      <div class="sl">
+        <div class="row"><span>实体/刷怪塔负载</span><b id="loadTxt">10%</b></div>
+        <input type="range" id="load" min="10" max="100" step="1" value="10" />
+      </div>
+      <div class="meter"><span>TPS</span><div class="bar"><i id="tpsBar"></i></div><span class="mval" id="tpsVal">20.0</span></div>
+      <div class="warn tps" id="wTps">掉 TPS：大家一起卡，降视距/清实体！</div>
+      <div class="sl">
+        <div class="row"><span>节点距离延迟</span><b id="distTxt">18 ms</b></div>
+        <input type="range" id="dist" min="18" max="260" step="1" value="18" />
+      </div>
+      <div class="meter"><span>Ping</span><div class="bar"><i id="pingBar"></i></div><span class="mval" id="pingVal">22 ms</span></div>
+      <div class="warn ping" id="wPing">网络延迟：房主不卡朋友卡，换 ME Frp 就近节点！</div>
+    </div>
+
+    <div class="step">
+      <h3><span class="num">·</span>事件记录</h3>
+      <ul class="log" id="log"></ul>
+      <button class="big ghost" id="bReset">重置实验</button>
+    </div>
+  </aside>
+</main>
+
+<p class="foot">纯前端离线仿真：端口、延迟与角色均为演示数据，不连接任何真实服务器。</p>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d');
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- 世界数据 ---------- */
+  var N = 14, H = 13;
+  var grid = new Uint8Array(N * N * H);
+  var GRASS = 1, DIRT = 2, STONE = 3, GOLD = 4, PORTAL = 5, WATER = 6, WOOD = 7, LEAVES = 8, BRICK = 9, OBSID = 10;
+  var COL = {};
+  COL[GRASS] = { t: [112, 196, 78], s: [136, 98, 68] };
+  COL[DIRT] = { t: [136, 98, 68], s: [120, 86, 58] };
+  COL[STONE] = { t: [152, 158, 168], s: [128, 134, 146] };
+  COL[GOLD] = { t: [255, 216, 96], s: [244, 186, 56], g: 1 };
+  COL[PORTAL] = { t: [72, 232, 246], s: [44, 196, 236], g: 1, a: 0.84 };
+  COL[WATER] = { t: [92, 176, 244], s: [66, 144, 228], a: 0.93 };
+  COL[WOOD] = { t: [166, 124, 78], s: [142, 102, 62] };
+  COL[LEAVES] = { t: [78, 168, 76], s: [60, 136, 64] };
+  COL[BRICK] = { t: [178, 182, 192], s: [146, 150, 162] };
+  COL[OBSID] = { t: [58, 48, 84], s: [42, 36, 66] };
+
+  function IDX(x, y, z) { return x + N * (y + N * z); }
+  function get(x, y, z) { return (x < 0 || y < 0 || z < 0 || x >= N || y >= N || z >= H) ? 0 : grid[IDX(x, y, z)]; }
+  function set(x, y, z, t) {
+    if (x < 0 || y < 0 || z < 0 || x >= N || y >= N || z >= H) return false;
+    grid[IDX(x, y, z)] = t; return true;
+  }
+  function solid(t) { return t !== 0 && t !== PORTAL && t !== WATER; }
+
+  var walk = [];
+  function gen() {
+    var x, y, z, i;
+    grid.fill(0);
+    for (x = 0; x < N; x++) for (y = 0; y < N; y++) {
+      var d = Math.hypot(x - 6.5, y - 6.5);
+      if (d <= 6.7) set(x, y, 0, WATER);
+      if (d <= 5.4) {
+        var h = 1 + (((x * 7 + y * 13) % 3) === 0 ? 1 : 0);
+        var hd = Math.hypot(x - 2.5, y - 2.5);
+        if (hd < 2.4) h += Math.round(2.6 - hd);
+        for (z = 0; z < h; z++) set(x, y, z, z === h - 1 ? GRASS : DIRT);
+      }
+    }
+    /* 池塘 + 瀑布 */
+    [[4, 3], [5, 3], [4, 4], [5, 4]].forEach(function (p) {
+      for (z = 0; z < H; z++) set(p[0], p[1], z, 0);
+      set(p[0], p[1], 0, DIRT); set(p[0], p[1], 1, WATER);
+    });
+    var th = 0;
+    for (z = H - 1; z >= 0; z--) if (get(3, 3, z)) { th = z + 1; break; }
+    set(3, 3, th, WATER);
+    for (z = 2; z < th; z++) set(4, 3, z, WATER);
+    /* 传送门 */
+    for (x = 8; x <= 10; x++) { for (z = 1; z < H; z++) set(x, 9, z, 0); set(x, 9, 0, GRASS); }
+    for (x = 8; x <= 10; x++) { set(x, 9, 1, OBSID); set(x, 9, 4, OBSID); }
+    set(8, 9, 2, OBSID); set(8, 9, 3, OBSID); set(10, 9, 2, OBSID); set(10, 9, 3, OBSID);
+    set(9, 9, 2, PORTAL); set(9, 9, 3, PORTAL);
+    /* 石质瞭望塔 */
+    for (x = 9; x <= 11; x++) for (y = 3; y <= 5; y++) {
+      for (z = 1; z < H; z++) set(x, y, z, 0);
+      set(x, y, 0, STONE);
+    }
+    for (z = 1; z <= 7; z++) for (x = 9; x <= 11; x++) for (y = 3; y <= 5; y++) {
+      if (x === 9 || x === 11 || y === 3 || y === 5 || z === 1) set(x, y, z, BRICK);
+    }
+    for (x = 8; x <= 12; x++) for (y = 2; y <= 6; y++) {
+      if (Math.hypot(x - 10, y - 4) <= 2.6) set(x, y, 8, BRICK);
+    }
+    for (x = 8; x <= 12; x++) for (y = 2; y <= 6; y++) {
+      if ((x === 8 || x === 12 || y === 2 || y === 6) && ((x + y) % 2 === 0)) set(x, y, 9, BRICK);
+    }
+    set(10, 4, 9, WOOD); set(10, 4, 10, GOLD);
+    set(9, 4, 9, LEAVES); set(11, 4, 9, LEAVES);
+    /* 可行走区域 */
+    walk = [];
+    for (x = 0; x < N; x++) for (y = 0; y < N; y++) {
+      if (x >= 8 && x <= 12 && y >= 2 && y <= 6) continue;
+      var top = -1;
+      for (z = H - 1; z >= 0; z--) { if (get(x, y, z)) { top = z; break; } }
+      if (top < 0 || top > 2) continue;
+      var tt = get(x, y, top);
+      if (tt !== GRASS && tt !== DIRT) continue;
+      walk.push([x, y, top + 1]);
+    }
+  }
+  function heightAt(x, y) {
+    for (var z = H - 1; z >= 0; z--) if (solid(get(x, y, z))) return z + 1;
+    return 1;
+  }
+
+  /* ---------- 相机 / 投影 ---------- */
+  var W = 300, Hh = 300, dpr = 1, tw = 24, th = 12, tz = 10, cx = 150, cy = 150;
+  var ang = 0, angT = 0, cs = 1, sn = 0, k = 0, kT = 0, L = [1, 1, 1], time = 0, last = 0;
+
+  function resize() {
+    var r = cv.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(200, r.width); Hh = Math.max(200, r.height);
+    cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr);
+    tw = Math.max(15, Math.min(W / (N + 1.2), Hh / 15.5));
+    th = tw / 2; tz = tw * 0.44;
+    cx = W / 2;
+    cy = (Hh - (N * th + H * tz)) / 2 + H * tz + Hh * 0.09;
+  }
+  function R(px, py) {
+    var dx = px - N / 2, dy = py - N / 2;
+    return [dx * cs - dy * sn + N / 2, dx * sn + dy * cs + N / 2];
+  }
+  function P(rx, ry, z) { return [cx + (rx - ry) * tw / 2, cy + (rx + ry) * th / 2 - z * tz]; }
+
+  function mixc(a, b, t) {
+    return 'rgb(' + ((a[0] + (b[0] - a[0]) * t) | 0) + ',' + ((a[1] + (b[1] - a[1]) * t) | 0) + ',' + ((a[2] + (b[2] - a[2]) * t) | 0) + ')';
+  }
+  function col(c, s, t) {
+    var r = c[0] * s * L[0], g = c[1] * s * L[1], b = c[2] * s * L[2];
+    if (t && COL[t] && COL[t].g) { r = r * 0.82 + 46; g = g * 0.82 + 42; b = b * 0.82 + 38; }
+    return 'rgb(' + (r > 255 ? 255 : r | 0) + ',' + (g > 255 ? 255 : g | 0) + ',' + (b > 255 ? 255 : b | 0) + ')';
+  }
+  function sideShade(nx, ny) {
+    var nrx = nx * cs - ny * sn, nry = nx * sn + ny * cs;
+    var s = 0.62 + 0.2 * nrx + 0.05 * nry;
+    return s < 0.45 ? 0.45 : (s > 0.9 ? 0.9 : s);
+  }
+  function edgePts(ax, ay, bx, by, z0, z1, nx, ny) {
+    var nrx = nx * cs - ny * sn, nry = nx * sn + ny * cs;
+    if (nrx + nry <= 0.02) return null;
+    var A = R(ax, ay), B = R(bx, by);
+    return [P(A[0], A[1], z0), P(B[0], B[1], z0), P(B[0], B[1], z1), P(A[0], A[1], z1)];
+  }
+  function path(p) {
+    ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]);
+    for (var i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
+    ctx.closePath();
+  }
+  function fill(p, c) { path(p); ctx.fillStyle = c; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 0.8; ctx.stroke(); }
+  function inPoly(p, x, y) {
+    var c = false;
+    for (var i = 0, j = p.length - 1; i < p.length; j = i++) {
+      if (((p[i][1] > y) !== (p[j][1] > y)) &&
+        (x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0])) c = !c;
+    }
+    return c;
+  }
+
+  /* ---------- 绘制 ---------- */
+  var hits = [], hov = null, mx = -1, my = -1;
+  var SIDES = [[1, 0, 1, 1, 1, 0], [0, 1, 0, 0, -1, 0], [0, 1, 1, 1, 0, 1], [0, 0, 1, 0, 0, -1]];
+
+  function strip(p, c, f) {
+    var a = p[3], b = p[2], a0 = p[0], b0 = p[1];
+    fill([[a0[0] + (a[0] - a0[0]) * f, a0[1] + (a[1] - a0[1]) * f], [b0[0] + (b[0] - b0[0]) * f, b0[1] + (b[1] - b0[1]) * f], b, a], c);
+  }
+  function waterLines(p, z) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.34)'; ctx.lineWidth = 1.4;
+    for (var i = 0; i < 2; i++) {
+      var u = (time * 1.1 + i * 0.5 + z * 0.37) % 1;
+      ctx.beginPath();
+      ctx.moveTo(p[0][0] + (p[3][0] - p[0][0]) * u, p[0][1] + (p[3][1] - p[0][1]) * u);
+      ctx.lineTo(p[1][0] + (p[2][0] - p[1][0]) * u, p[1][1] + (p[2][1] - p[1][1]) * u);
+      ctx.stroke();
+    }
+  }
+  function brickLines(p) {
+    ctx.strokeStyle = 'rgba(60,66,82,0.32)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo((p[0][0] + p[3][0]) / 2, (p[0][1] + p[3][1]) / 2);
+    ctx.lineTo((p[1][0] + p[2][0]) / 2, (p[1][1] + p[2][1]) / 2);
+    ctx.stroke();
+  }
+  function glow(pt, rad, c) {
+    var g = ctx.createRadialGradient(pt[0], pt[1], 0, pt[0], pt[1], rad);
+    g.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.34 + 0.14 * k) + ')');
+    g.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(pt[0] - rad, pt[1] - rad, rad * 2, rad * 2);
+  }
+
+  function drawBlock(x, y, z, t) {
+    var c = COL[t], a = c.a || 1, i, f, p;
+    if (a < 1) ctx.globalAlpha = a;
+    for (i = 0; i < 4; i++) {
+      f = SIDES[i];
+      if (solid(get(x + f[4], y + f[5], z))) continue;
+      p = edgePts(x + f[0], y + f[1], x + f[2], y + f[3], z, z + 1, f[4], f[5]);
+      if (!p) continue;
+      var s = sideShade(f[4], f[5]);
+      fill(p, col(c.s, s, t));
+      if (t === GRASS) strip(p, col(c.t, s * 1.02, t), 0.26);
+      if (t === WATER) waterLines(p, z);
+      if (t === BRICK) brickLines(p);
+      hits.push({ p: p, x: x, y: y, z: z, nx: f[4], ny: f[5], top: false });
+    }
+    var A = R(x, y), B = R(x + 1, y), C = R(x + 1, y + 1), D = R(x, y + 1);
+    var tp = [P(A[0], A[1], z + 1), P(B[0], B[1], z + 1), P(C[0], C[1], z + 1), P(D[0], D[1], z + 1)];
+    var ts = t === WATER ? 1 + 0.07 * Math.sin(time * 2.2 + x * 1.3 + y * 0.9) : 1;
+    fill(tp, col(c.t, ts, t));
+    hits.push({ p: tp, x: x, y: y, z: z, nx: 0, ny: 0, top: true });
+    if (c.g) glow(P((A[0] + C[0]) / 2, (A[1] + C[1]) / 2, z + 1), tw * 0.85, c.t);
+    if (a < 1) ctx.globalAlpha = 1;
+  }
+
+  function box(x, y, z, w, d, h, ct, cs2) {
+    var e = [[x + w, y, x + w, y + d, 1, 0], [x, y + d, x, y, -1, 0], [x, y + d, x + w, y + d, 0, 1], [x, y, x + w, y, 0, -1]];
+    for (var i = 0; i < 4; i++) {
+      var f = e[i], p = edgePts(f[0], f[1], f[2], f[3], z, z + h, f[4], f[5]);
+      if (p) fill(p, col(cs2, sideShade(f[4], f[5]), 0));
+    }
+    var A = R(x, y), B = R(x + w, y), C = R(x + w, y + d), D = R(x, y + d);
+    fill([P(A[0], A[1], z + h), P(B[0], B[1], z + h), P(C[0], C[1], z + h), P(D[0], D[1], z + h)], col(ct, 1, 0));
+  }
+
+  /* ---------- 粒子 ---------- */
+  var parts = [];
+  function spawn(x, y, z, vx, vy, vz, life, c, size, grav) {
+    if (parts.length > 300) return;
+    parts.push({ x: x, y: y, z: z, vx: vx, vy: vy, vz: vz, l: life, m: life, c: c, s: size, g: grav });
+  }
+  function burst(x, y, z, c) {
+    for (var i = 0; i < 14; i++) {
+      spawn(x + 0.5, y + 0.5, z + 0.5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 1.5 + Math.random() * 3, 0.6 + Math.random() * 0.4, c, 1 + Math.random(), 9);
+    }
+  }
+
+  /* ---------- 天空 / 云 ---------- */
+  var clouds = [
+    { x: 0.08, y: 0.09, s: 1.2, v: 0.012 }, { x: 0.42, y: 0.05, s: 0.9, v: 0.008 },
+    { x: 0.71, y: 0.12, s: 1.5, v: 0.015 }, { x: 0.95, y: 0.07, s: 1.0, v: 0.01 }
+  ];
+  function sky() {
+    var g = ctx.createLinearGradient(0, 0, 0, Hh);
+    g.addColorStop(0, mixc([52, 132, 228], [34, 32, 90], k));
+    g.addColorStop(0.55, mixc([136, 198, 250], [236, 118, 96], k));
+    g.addColorStop(1, mixc([206, 233, 255], [255, 206, 140], k));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, Hh);
+    var sx = W * 0.15, sy = Hh * (0.13 + 0.3 * k), rad = tw * 4.4;
+    var rg = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
+    rg.addColorStop(0, mixc([255, 253, 232], [255, 218, 156], k));
+    rg.addColorStop(0.22, mixc([255, 246, 196], [255, 164, 92], k));
+    rg.addColorStop(1, 'rgba(255,214,150,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, W, Hh);
+  }
+  function drawClouds(dt) {
+    for (var i = 0; i < clouds.length; i++) {
+      var c = clouds[i];
+      c.x += c.v * dt; if (c.x > 1.3) c.x = -0.3;
+      var px = c.x * W, py = c.y * Hh, w = c.s * tw * 3.2, h = w * 0.2;
+      ctx.fillStyle = mixc([255, 255, 255], [255, 218, 196], k);
+      ctx.globalAlpha = 0.9;
+      ctx.fillRect(px, py, w, h);
+      ctx.fillRect(px + w * 0.16, py - h * 0.6, w * 0.56, h);
+      ctx.fillRect(px + w * 0.3, py - h * 1.05, w * 0.3, h * 0.7);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = mixc([176, 204, 236], [214, 142, 136], k);
+      ctx.fillRect(px, py + h * 0.7, w, h * 0.3);
+      ctx.fillRect(px + w * 0.16, py - h * 0.6 + h * 0.02, w * 0.56, h * 0.2);
+    }
+  }
+
+  /* ---------- 好友角色 ---------- */
+  var friend = { on: false, x: 6.5, y: 7.5, z: 1, tx: 6, ty: 7, idle: 0, b: '', bt: 0, bw: 0 };
+  function say(text, dur) { friend.b = text; friend.bt = dur || 2.6; }
+  function drawFriend() {
+    var f = friend, hop = f.on ? Math.abs(Math.sin(time * 9)) * 0.28 * (f.moving ? 1 : 0.25) : 0;
+    var z = f.z + hop, x = f.x, y = f.y;
+    box(x - 0.17, y - 0.1, z, 0.16, 0.2, 0.34, [70, 96, 160], [58, 80, 136]);
+    box(x + 0.01, y - 0.1, z, 0.16, 0.2, 0.34, [70, 96, 160], [58, 80, 136]);
+    box(x - 0.26, y - 0.09, z + 0.4, 0.09, 0.18, 0.32, [226, 176, 146], [204, 154, 126]);
+    box(x + 0.17, y - 0.09, z + 0.4, 0.09, 0.18, 0.32, [226, 176, 146], [204, 154, 126]);
+    box(x - 0.18, y - 0.12, z + 0.34, 0.36, 0.24, 0.42, [56, 189, 248], [38, 160, 220]);
+    box(x - 0.16, y - 0.14, z + 0.76, 0.32, 0.28, 0.3, [240, 196, 164], [222, 176, 144]);
+    box(x - 0.17, y - 0.15, z + 1.04, 0.34, 0.3, 0.09, [72, 52, 40], [58, 42, 32]);
+  }
+  function rr(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function drawBubble() {
+    var f = friend; if (!f.on || f.bt <= 0 || !f.b) return;
+    var r = R(f.x, f.y), pt = P(r[0], r[1], f.z + 1.5);
+    ctx.font = '700 12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    var w = ctx.measureText(f.b).width + 18, h = 26;
+    var x = Math.max(6, Math.min(W - w - 6, pt[0] - w / 2)), y = Math.max(6, pt[1] - h - 6);
+    ctx.globalAlpha = Math.min(1, f.bt * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.96)'; rr(x, y, w, h, 9); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    ctx.beginPath(); ctx.moveTo(pt[0] - 5, y + h - 1); ctx.lineTo(pt[0] + 5, y + h - 1); ctx.lineTo(pt[0], y + h + 7); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#0b1424'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(f.b, x + w / 2, y + h / 2 + 0.5);
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------- 模拟状态 ---------- */
+  var lan = false, tunnel = false, port = '-----';
+  var tps = 20, ping = 18, tool = 'grass';
+  var loadEl = $('load'), distEl = $('dist');
+
+  function stepFriend(dt) {
+    var f = friend; if (!f.on) return;
+    if (f.bt > 0) f.bt -= dt;
+    var laggy = ping > 110, slow = tps < 17.5;
+    f.moving = !laggy || ((time % 1.3) < 0.32);
+    if (f.moving) {
+      var sp = (laggy ? 2.6 : 1.5) * (slow ? 0.45 : 1) * dt;
+      var dx = f.tx + 0.5 - f.x, dy = f.ty + 0.5 - f.y, d = Math.hypot(dx, dy);
+      if (d < 0.1) {
+        f.idle -= dt;
+        if (f.idle <= 0) {
+          var c = walk[(Math.random() * walk.length) | 0];
+          f.tx = c[0]; f.ty = c[1]; f.idle = 0.4 + Math.random() * 1.2;
+        }
+      } else {
+        var st = Math.min(sp, d);
+        f.x += dx / d * st; f.y += dy / d * st;
+      }
+    }
+    var tz2 = heightAt(Math.round(f.x - 0.5), Math.round(f.y - 0.5));
+    f.z += (tz2 - f.z) * Math.min(1, dt * 10);
+    if (laggy && Math.random() < dt * 0.5) say('…卡了一下', 1.1);
+    if (slow && Math.random() < dt * 0.4) say('掉 TPS 了，好卡', 1.4);
+  }
+
+  function updateMeters() {
+    var load = +loadEl.value, dist = +distEl.value;
+    $('loadTxt').textContent = load + '%';
+    $('distTxt').textContent = dist + ' ms';
+    var tv = Math.max(0, Math.min(20, tps + (Math.sin(time * 7.3) + Math.sin(time * 3.1)) * 0.06));
+    var pv = Math.max(1, Math.round(ping + Math.sin(time * 5.7) * Math.min(6, ping * 0.04)));
+    $('tpsVal').textContent = tv.toFixed(1);
+    $('tpsBar').style.width = (tv / 20 * 100) + '%';
+    $('tpsBar').style.background = tv >= 18.5 ? 'var(--emerald)' : (tv >= 14.5 ? 'var(--amber)' : 'var(--red)');
+    $('tpsVal').style.color = tv >= 18.5 ? 'var(--emerald)' : (tv >= 14.5 ? 'var(--amber)' : 'var(--red)');
+    $('pingVal').textContent = pv + ' ms';
+    $('pingBar').style.width = Math.min(100, pv / 260 * 100) + '%';
+    $('pingBar').style.background = pv <= 90 ? 'var(--emerald)' : (pv <= 170 ? 'var(--amber)' : 'var(--red)');
+    $('pingVal').style.color = pv <= 90 ? 'var(--emerald)' : (pv <= 170 ? 'var(--amber)' : 'var(--red)');
+    $('wTps').className = 'warn tps' + (tv < 18.2 ? ' show' : '');
+    $('wPing').className = 'warn ping' + (pv > 110 ? ' show' : '');
+    if (tunnel) $('linkTxt').textContent = pv + ' ms 已直连';
+  }
+
+  function sim(dt) {
+    tps += ((20 - (+loadEl.value - 10) / 90 * 8.8) - tps) * Math.min(1, dt * 3);
+    ping += (+distEl.value - ping) * Math.min(1, dt * 4);
+    stepFriend(dt);
+    updateMeters();
+    /* 环境粒子 */
+    if (Math.random() < dt * 14) spawn(9.5 + (Math.random() - 0.5) * 0.9, 9.5 + (Math.random() - 0.5) * 0.5, 2 + Math.random() * 2, 0, 0, 0.7 + Math.random() * 0.6, 1.3, [120, 244, 255], 0.9, 0);
+    if (Math.random() < dt * 22) spawn(4.5 + Math.random() * 0.6, 3.5 + Math.random() * 0.6, 1.1, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, 1 + Math.random() * 1.4, 0.5, [214, 240, 255], 0.7, 5);
+    if (Math.random() < dt * 8) spawn(10.5, 4.5, 11.2, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, 0.8, 1.1, [255, 226, 130], 0.8, 0);
+    for (var i = parts.length - 1; i >= 0; i--) {
+      var p = parts[i];
+      p.l -= dt; if (p.l <= 0) { parts.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vz -= p.g * dt;
+      if (p.z < 0.05) { p.z = 0.05; p.vz = 0; p.vx *= 0.6; p.vy *= 0.6; }
+    }
+  }
+
+  /* ---------- 主渲染 ---------- */
+  function render(dt) {
+    hits.length = 0;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sky(); drawClouds(dt);
+    var items = [], x, y, z, i;
+    for (x = 0; x < N; x++) for (y = 0; y < N; y++) {
+      if (!get(x, y, 0) && !get(x, y, 1)) continue;
+      var r = R(x + 0.5, y + 0.5);
+      items.push({ d: r[0] + r[1], x: x, y: y });
+    }
+    if (friend.on) { var rf = R(friend.x, friend.y); items.push({ d: rf[0] + rf[1] + 0.02, av: true }); }
+    items.sort(function (a, b) { return a.d - b.d; });
+    for (i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it.av) { drawFriend(); continue; }
+      for (z = 0; z < H; z++) { var t = get(it.x, it.y, z); if (t) drawBlock(it.x, it.y, z, t); }
+    }
+    for (i = 0; i < parts.length; i++) {
+      var p = parts[i], pr = R(p.x, p.y), sp = P(pr[0], pr[1], p.z), s = tw * 0.085 * p.s;
+      ctx.globalAlpha = Math.max(0, p.l / p.m);
+      ctx.fillStyle = 'rgb(' + p.c[0] + ',' + p.c[1] + ',' + p.c[2] + ')';
+      ctx.fillRect(sp[0] - s / 2, sp[1] - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+    if (mx >= 0) hov = pick(mx, my);
+    if (hov) {
+      path(hov.p); ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill();
+    }
+    drawBubble();
+  }
+
+  function pick(px, py) {
+    for (var i = hits.length - 1; i >= 0; i--) if (inPoly(hits[i].p, px, py)) return hits[i];
+    return null;
+  }
+
+  function frame(ts) {
+    var t = ts / 1000, dt = Math.min(0.05, Math.max(0.001, t - last));
+    last = t; time = t;
+    ang += (angT - ang) * Math.min(1, dt * 9);
+    if (Math.abs(angT - ang) < 0.002) ang = angT;
+    cs = Math.cos(ang); sn = Math.sin(ang);
+    k += (kT - k) * Math.min(1, dt * 4);
+    var dim = 1 - 0.13 * k;
+    L = [(1 + 0.08 * k) * dim, (1 - 0.15 * k) * dim, (1 - 0.27 * k) * dim];
+    sim(dt); render(dt);
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- 交互 ---------- */
+  function toast(msg, kind) {
+    var el = $('toast');
+    el.textContent = msg; el.className = 'toast show ' + kind;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(function () { el.className = 'toast ' + kind; }, 2600);
+  }
+  function log(msg) {
+    var li = document.createElement('li'), d = new Date();
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    li.innerHTML = '<b>' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + '</b> ' + msg;
+    var ul = $('log');
+    ul.insertBefore(li, ul.firstChild);
+    while (ul.children.length > 5) ul.removeChild(ul.lastChild);
+  }
+
+  cv.addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var r = cv.getBoundingClientRect(); mx = e.clientX - r.left; my = e.clientY - r.top;
+  });
+  cv.addEventListener('pointerleave', function () { mx = -1; my = -1; hov = null; });
+  cv.addEventListener('click', function (e) {
+    var r = cv.getBoundingClientRect();
+    var h = pick(e.clientX - r.left, e.clientY - r.top);
+    if (!h) return;
+    var t = get(h.x, h.y, h.z);
+    if (tool === 'break') {
+      if (h.z === 0 && t === WATER) { toast('海面不能拆，这是岛的外沿', 'err'); return; }
+      set(h.x, h.y, h.z, 0);
+      burst(h.x, h.y, h.z, COL[t].t);
+      if (t === GOLD || t === PORTAL) burst(h.x, h.y, h.z, [255, 240, 170]);
+      return;
+    }
+    var tx = h.top ? h.x : h.x + h.nx, ty = h.top ? h.y : h.y + h.ny, tz3 = h.top ? h.z + 1 : h.z;
+    if (get(tx, ty, tz3)) return;
+    var nt = tool === 'gold' ? GOLD : (tool === 'portal' ? PORTAL : GRASS);
+    if (!set(tx, ty, tz3, nt)) { toast('已到建造高度上限', 'err'); return; }
+    burst(tx, ty, tz3, COL[nt].t);
+    if (tps < 17 && Math.random() < 0.55) {
+      var rx = tx, ry = ty, rz = tz3;
+      setTimeout(function () {
+        if (get(rx, ry, rz) !== nt) return;
+        set(rx, ry, rz, 0);
+        burst(rx, ry, rz, [248, 113, 113]);
+        if (friend.on) say('方块被回滚了！', 1.6);
+        log('放置回滚：服务器 tick 落后，客户端预测被撤销');
+      }, 420);
+    }
+  });
+
+  function bindGroup(id, attr, cb) {
+    var g = $(id);
+    g.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      var v = b.getAttribute(attr);
+      for (var i = 0; i < g.children.length; i++) if (g.children[i].tagName === 'BUTTON') g.children[i].classList.remove('on');
+      b.classList.add('on');
+      cb(v);
+    });
+  }
+  bindGroup('tools', 'data-tool', function (v) { tool = v; });
+  bindGroup('rot', 'data-rot', function (v) { angT = (+v) * Math.PI / 180; });
+  bindGroup('light', 'data-light', function (v) { kT = +v; });
+
+  $('b1').addEventListener('click', function () {
+    port = String(20000 + ((Math.random() * 40000) | 0));
+    lan = true;
+    $('portTxt').textContent = port;
+    var s = $('st1'); s.className = 'status on';
+    s.innerHTML = '<span class="dot"></span>局域网已开放 · 端口 ' + port;
+    log('已开启对局域网开放，端口 <b>' + port + '</b>');
+  });
+
+  $('bTest').addEventListener('click', function () {
+    if (!tunnel) {
+      toast('Connection timed out: getsockopt (未打通公网穿透或选错 UDP)', 'err');
+      log('直连失败：<b>getsockopt</b> 超时，未打通公网穿透或选错 UDP');
+      return;
+    }
+    toast('直连成功：朋友已通过 ME Frp TCP 进入房间', 'ok');
+    log('直连测试通过：TCP 隧道已连通');
+  });
+
+  $('b2').addEventListener('click', function () {
+    if (!lan) { toast('请先完成第 1 步：开启对局域网开放', 'err'); return; }
+    if (tunnel) { toast('隧道已在运行中', 'ok'); return; }
+    tunnel = true;
+    $('stream').className = 'stream on';
+    var s = $('st2'); s.className = 'status on';
+    s.innerHTML = '<span class="dot"></span>隧道运行中 · TCP → 127.0.0.1:' + port;
+    log('ME Frp TCP 隧道已启动，转发 <b>127.0.0.1:' + port + '</b>');
+    setTimeout(function () {
+      friend.on = true; friend.x = 6.5; friend.y = 7.5;
+      friend.z = heightAt(6, 7);
+      say('已成功进服！', 3.2);
+      burst(6, 7, friend.z, [52, 211, 153]);
+      log('朋友已进服：延迟 <b>' + Math.round(ping) + ' ms</b>');
+    }, 900);
+  });
+
+  $('bReset').addEventListener('click', function () {
+    lan = false; tunnel = false; port = '-----';
+    friend.on = false; friend.bt = 0; friend.b = '';
+    $('portTxt').textContent = '-----';
+    $('stream').className = 'stream';
+    $('linkTxt').textContent = '未连通';
+    var s1 = $('st1'); s1.className = 'status'; s1.innerHTML = '<span class="dot"></span>尚未开放';
+    var s2 = $('st2'); s2.className = 'status'; s2.innerHTML = '<span class="dot"></span>隧道未启动';
+    loadEl.value = 10; distEl.value = 18; tps = 20; ping = 18;
+    gen();
+    log('实验已重置，岛屿地形已复原');
+  });
+
+  window.addEventListener('resize', resize);
+  gen(); resize();
+  log('岛屿已生成：点按方块即可建造');
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
